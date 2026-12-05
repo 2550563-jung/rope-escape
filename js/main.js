@@ -1,143 +1,428 @@
 (() => {
-  const $ = id => document.getElementById(id), cv = $('cv'), ctx = cv.getContext('2d');
-  const { LEVELS, Engine } = window, T = Engine.T, PREFIX = 'jul-escape-';
-  let mode = null, index = 0, s = null, peer = null, conn = null, remote = {}, wonAt = 0, tick = 0;
-  const keys = {}, touch = {};
-  const list = () => LEVELS[mode === 'solo' ? 'solo' : 'coop'];
+  'use strict';
+  const VERSION = 2, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
+  const CONN_OPTS = { reliable: true, serialization: 'json' };
+  const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] };
+  const $ = id => document.getElementById(id);
+  const { LEVELS, Engine, Renderer, Sfx } = window;
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('jul.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('jul.' + k, JSON.stringify(v)); } catch (e) {} },
+  };
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmt = t => (t / 60).toFixed(1) + '초';
+  const calcStars = (lv, time, deaths) => 1 + (deaths === 0 ? 1 : 0) + (time <= lv.par * 60 ? 1 : 0);
 
-  function show(playing) { $('menu').hidden = playing; $('game').hidden = !playing; }
-  function loadLevel(i) {
-    index = i; wonAt = 0;
-    s = i < list().length ? Engine.load(list()[i]) : null;
-    $('title').textContent = s ? list()[i].name : '모두 탈출 성공!';
-    $('hint').textContent = s ? list()[i].hint : '메뉴로 돌아가 다른 모드도 해보세요';
+  const cv = $('cv'), R = new Renderer(cv);
+  let theme = store.get('theme', 'pixel'); R.setTheme(theme);
+  let progress = store.get('progress', null);
+  if (!progress || typeof progress !== 'object') progress = {};
+  progress.solo = progress.solo || {}; progress.coop = progress.coop || {};
+  let isTouch = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+
+  let mode = null, screen = 'menu', index = 0, level = null, s = null, resultShown = false, wonTick = 0, tick = 0;
+  const listName = () => (mode === 'solo' ? 'solo' : 'coop');
+  const list = () => LEVELS[listName()];
+
+  // ── 화면 전환 ──
+  function showScreen(name) {
+    screen = name;
+    for (const id of ['menu', 'select', 'wait', 'game']) $(id).hidden = id !== name;
+    if (name === 'game') requestAnimationFrame(fit);
   }
-  function start(m) { mode = m; show(true); loadLevel(0); }
-  function quit(msg = '') {
-    mode = null; s = null; remote = {};
-    const p = peer; peer = conn = null; if (p) p.destroy();
-    show(false); $('status').textContent = msg;
+  function overlay(html) { const o = $('overlay'); o.hidden = !html; o.innerHTML = html || ''; }
+  function notice(msg, actions = []) {
+    const n = $('notice');
+    if (!msg) { n.hidden = true; n.innerHTML = ''; return; }
+    n.hidden = false;
+    n.innerHTML = `<span>${esc(msg)}</span>` + actions.map((a, i) => `<button data-n="${i}">${esc(a[0])}</button>`).join('');
+    n.onclick = e => { const b = e.target.closest('[data-n]'); if (b) actions[+b.dataset.n][1](); };
+  }
+  const status = (t, bad) => { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; };
+
+  function renderThemes() {
+    $('themes').innerHTML = Object.entries(Renderer.themes).map(([k, v]) => `<button data-theme="${k}" class="${k === theme ? 'on' : 'ghost'}">${v.label}</button>`).join('');
+    $('soundBtn').textContent = Sfx.on ? '🔊 소리 켜짐' : '🔇 소리 꺼짐';
+    $('gMute').textContent = Sfx.on ? '🔊' : '🔇';
+  }
+  function setTheme(t) { theme = t; R.setTheme(t); store.set('theme', t); renderThemes(); }
+
+  function openSelect() {
+    showScreen('select'); overlay(null);
+    $('selTitle').textContent = mode === 'solo' ? '혼자 하기' : mode === 'local' ? '둘이서 (한 기기)' : '온라인 — 방 고르기';
+    const prog = progress[listName()], box = $('levels');
+    let total = 0, html = '', lastTier = null;
+    list().forEach((lv, i) => {
+      const rec = prog[i], tier = lv.tier || '입문';
+      total += rec ? rec.stars : 0;
+      if (tier !== lastTier) { html += `<h3 class="tier t-${esc(tier)}">${esc(tier)}</h3>`; lastTier = tier; }
+      const unlocked = i === 0 || !!prog[i - 1] || !!rec;
+      const st = rec ? rec.stars : 0;
+      html += `<button class="lv" data-lv="${i}" ${unlocked ? '' : 'disabled'}><b>${i + 1}</b><i>${unlocked ? '★'.repeat(st) + '☆'.repeat(3 - st) : '🔒'}</i><small>${rec ? fmt(rec.time) : esc(lv.tier ? '' : lv.name)}</small></button>`;
+    });
+    box.innerHTML = html;
+    $('selStars').textContent = `★ ${total} / ${list().length * 3}`;
+    const next = list().findIndex((_, i) => !prog[i]);
+    const nb = box.querySelector(`[data-lv="${next < 0 ? 0 : next}"]`);
+    if (nb) { nb.classList.add('next'); setTimeout(() => nb.scrollIntoView({ block: 'center' }), 0); }
+    if (mode === 'host') send({ t: 'sel' });
+  }
+  function showWait(text, code) {
+    showScreen('wait');
+    $('waitText').textContent = text;
+    $('waitCode').hidden = !code;
+    if (code) $('codeBig').textContent = code;
+  }
+
+  // ── 레벨 ──
+  function startLevel(i) {
+    if (!list()[i]) return openSelect();
+    index = i; level = list()[i]; s = Engine.load(level); R.setLevel(s);
+    resultShown = false; wonTick = 0; overlay(null); showScreen('game');
+    buildTouch(); showHint(); Sfx.ensure(); Sfx.play('click');
+    if (mode === 'host') sendSnap();
+  }
+  function showHint() {
+    const h = $('hint'); h.textContent = level ? level.hint : '';
+    h.classList.remove('fade'); void h.offsetWidth; h.classList.add('fade');
   }
   function retry() {
-    if (mode === 'guest') conn && conn.send({ retry: 1 });
-    else if (s) { Engine.respawn(s); s.won = false; wonAt = 0; }
+    if (!s || screen !== 'game') return;
+    if (mode === 'guest') return send({ t: 'retry' });
+    s = Engine.load(level); R.reset(); resultShown = false; wonTick = 0; overlay(null); showHint();
+    if (mode === 'host') sendSnap();
+  }
+  function record(st) {
+    const ln = listName(), old = progress[ln][index];
+    progress[ln][index] = { stars: Math.max(st, old ? old.stars : 0), time: Math.min(s.time, old ? old.time : Infinity), deaths: Math.min(s.deaths, old ? old.deaths : Infinity) };
+    store.set('progress', progress);
+    return !!old && s.time < old.time;
+  }
+  function showResult() {
+    resultShown = true;
+    const st = calcStars(level, s.time, s.deaths), best = record(st), next = index + 1 < list().length;
+    const goals = [['탈출', true], ['한 번도 안 죽기', s.deaths === 0], [`${level.par}초 안에`, s.time <= level.par * 60]];
+    const ctrl = mode === 'guest' ? '<p class="mut">방장이 다음 방으로 진행해요</p>'
+      : `<div class="row"><button data-a="retry" class="ghost">↺ 다시</button><button data-a="select" class="ghost">목록</button>${next ? '<button data-a="next" autofocus>다음 방 →</button>' : '<button data-a="select">🎉 모두 클리어!</button>'}</div>`;
+    overlay(`<div class="res"><h2>방 탈출!</h2><div class="stars">${[0, 1, 2].map(i => `<span class="${i < st ? 'on' : ''}" style="animation-delay:${0.15 + i * 0.18}s">★</span>`).join('')}</div>
+      <p>${fmt(s.time)} · 실패 ${s.deaths}회${best ? ' · <b>최고 기록!</b>' : ''}</p>
+      <ul class="goals">${goals.map(g => `<li class="${g[1] ? 'ok' : ''}">${g[1] ? '✔' : '✖'} ${esc(g[0])}</li>`).join('')}</ul>${ctrl}</div>`);
+    for (let i = 0; i < st; i++) setTimeout(() => Sfx.play('star', i), 200 + i * 180);
+  }
+  $('overlay').addEventListener('click', e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    Sfx.play('click');
+    if (b.dataset.a === 'retry') retry();
+    else if (b.dataset.a === 'select') backFromGame();
+    else if (b.dataset.a === 'next') startLevel(index + 1);
+  });
+  function backFromGame() {
+    if (mode === 'guest') return leave();
+    openSelect();
   }
 
+  // ── 입력 ──
+  const keys = {};
   const P1 = { left: 'KeyA', right: 'KeyD', jump: 'KeyW', hold: 'KeyS' };
   const P2 = { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', hold: 'ArrowDown' };
-  const read = map => Object.fromEntries(Object.entries(map).map(([a, c]) => [a, !!keys[c]]));
-  // 한 사람이 조작할 때: WASD, 방향키, 터치 모두 사용
-  const mine = () => { const a = read(P1), b = read(P2);
-    return Object.fromEntries(Object.keys(P1).map(k => [k, a[k] || b[k] || !!touch[k] || (k === 'jump' && !!keys.Space)])); };
+  const KS = ['left', 'right', 'jump', 'hold'];
+  const read = map => ({ left: !!keys[map.left], right: !!keys[map.right], jump: !!keys[map.jump], hold: !!keys[map.hold] });
+  const or = (...xs) => Object.fromEntries(KS.map(k => [k, xs.some(x => x && x[k])]));
+  const tCount = [{}, {}];
+  const touchState = p => Object.fromEntries(KS.map(k => [k, (tCount[p][k] || 0) > 0]));
+  function pad(i) {
+    try {
+      const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean)[i];
+      if (!gp) return null;
+      const ax = gp.axes[0] || 0, b = n => !!(gp.buttons[n] && gp.buttons[n].pressed);
+      return { left: ax < -0.4 || b(14), right: ax > 0.4 || b(15), jump: b(0) || b(12), hold: b(1) || b(2) || b(13) || b(6) || b(7) };
+    } catch (e) { return null; }
+  }
+  function myInput() { return or(read(P1), read(P2), touchState(0), pad(0), { jump: keys.Space }); }
+  const pack = k => (k.left ? 1 : 0) | (k.right ? 2 : 0) | (k.jump ? 4 : 0) | (k.hold ? 8 : 0);
+  const unpack = n => ({ left: !!(n & 1), right: !!(n & 2), jump: !!(n & 4), hold: !!(n & 8) });
 
   addEventListener('keydown', e => {
-    if (e.target.tagName === 'INPUT') return;
+    if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') joinRoom(); return; }
     keys[e.code] = true;
-    if (mode && (e.code.startsWith('Arrow') || e.code === 'Space')) e.preventDefault();
-    if (e.code === 'KeyR' && mode) retry();
-    if (e.code === 'Escape' && mode) quit();
+    if (screen === 'game' && (e.code.startsWith('Arrow') || e.code === 'Space')) e.preventDefault();
+    if (e.repeat) return;
+    if (screen === 'game') {
+      if (e.code === 'KeyR') retry();
+      if (e.code === 'Escape') backFromGame();
+      if (e.code === 'KeyM') toggleSound();
+      if (e.code === 'Enter' && resultShown && mode !== 'guest') startLevel(index + 1 < list().length ? index + 1 : index);
+    } else if (screen === 'select' && e.code === 'Escape') leave();
   });
   addEventListener('keyup', e => { keys[e.code] = false; });
-  addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-  document.querySelectorAll('[data-k]').forEach(b => {
-    const set = v => e => { e.preventDefault(); touch[b.dataset.k] = v; };
-    b.addEventListener('pointerdown', set(true));
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => b.addEventListener(n, set(false)));
-    b.addEventListener('contextmenu', e => e.preventDefault());
-  });
-  document.querySelectorAll('[data-mode]').forEach(b => (b.onclick = () => start(b.dataset.mode)));
-  $('quit').onclick = () => quit();
-  $('retry').onclick = retry;
+  const clearInput = () => { for (const k in keys) keys[k] = false; tCount[0] = {}; tCount[1] = {}; ptr.clear(); document.querySelectorAll('#touch .on').forEach(b => b.classList.remove('on')); };
+  addEventListener('blur', clearInput);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
 
-  // ── 온라인 (WebRTC, 방장이 물리 계산) ──
-  const status = t => ($('status').textContent = t);
-  function newPeer(id) {
-    if (!window.Peer) { status('온라인 모듈을 불러오지 못했습니다. 인터넷 연결을 확인하세요.'); return null; }
-    if (peer) peer.destroy();
-    const p = id ? new Peer(id) : new Peer();
-    p.on('error', e => { if (p === peer) quit('연결 실패: ' + e.type); });
+  // 터치 버튼: 여러 손가락 동시 입력, ◀▶ 사이는 미끄러지며 바꿀 수 있음
+  const ptr = new Map();
+  const LABEL = { left: '◀', right: '▶', jump: '점프', hold: '버티기' };
+  function buildTouch() {
+    const el = $('touch');
+    if (!isTouch) { el.hidden = true; return; }
+    el.hidden = false;
+    const groups = mode === 'local' ? [[0, ['left', 'right', 'hold', 'jump']], [1, ['left', 'right', 'hold', 'jump']]] : [[0, ['left', 'right']], [0, ['hold', 'jump']]];
+    el.className = mode === 'local' ? 'two' : 'one';
+    el.innerHTML = groups.map(([p, ks], gi) => `<div class="tg" data-g="${gi}">${mode === 'local' ? `<em>${p + 1}P</em>` : ''}${ks.map(k => `<button data-p="${p}" data-k="${k}" class="k-${k}">${LABEL[k]}</button>`).join('')}</div>`).join('');
+    fit();
+  }
+  const press = (v, d) => { tCount[v.p][v.k] = Math.max(0, (tCount[v.p][v.k] || 0) + d); v.el.classList.toggle('on', tCount[v.p][v.k] > 0); };
+  const touchEl = $('touch');
+  touchEl.addEventListener('pointerdown', e => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    e.preventDefault(); Sfx.ensure();
+    try { b.setPointerCapture(e.pointerId); } catch (x) {}
+    const v = { p: +b.dataset.p, k: b.dataset.k, el: b }; ptr.set(e.pointerId, v); press(v, 1);
+  });
+  touchEl.addEventListener('pointermove', e => {
+    const v = ptr.get(e.pointerId); if (!v || (v.k !== 'left' && v.k !== 'right')) return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY), b = hit && hit.closest && hit.closest('[data-k]');
+    if (b && b !== v.el && +b.dataset.p === v.p && (b.dataset.k === 'left' || b.dataset.k === 'right')) { press(v, -1); v.k = b.dataset.k; v.el = b; press(v, 1); }
+  });
+  const release = e => { const v = ptr.get(e.pointerId); if (v) { press(v, -1); ptr.delete(e.pointerId); } };
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => touchEl.addEventListener(n, release));
+  touchEl.addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('touchstart', () => { if (!isTouch) { isTouch = true; if (screen === 'game') buildTouch(); $('gFull').hidden = !document.fullscreenEnabled; } }, { passive: true });
+
+  // ── 화면 크기 ──
+  function fit() {
+    if (screen !== 'game') return;
+    const bar = $('bar').offsetHeight, portrait = isTouch && innerHeight > innerWidth, side = isTouch && !portrait && innerWidth > 560;
+    const touchH = portrait ? $('touch').offsetHeight + 40 : 0;
+    const aw = innerWidth - (side ? 244 : 8), ah = Math.max(140, innerHeight - bar - touchH - 10);
+    const w = Math.floor(Math.min(aw, ah * 960 / 544)), h = Math.floor(w * 544 / 960);
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    $('stage').classList.toggle('portrait', portrait); $('stage').classList.toggle('side', side);
+    R.resize(w, h, Math.min(window.devicePixelRatio || 1, 2));
+  }
+  addEventListener('resize', fit);
+  addEventListener('orientationchange', () => setTimeout(fit, 200));
+
+  // ── 버튼 ──
+  document.querySelectorAll('[data-mode]').forEach(b => (b.onclick = () => { Sfx.ensure(); leave(); mode = b.dataset.mode; openSelect(); }));
+  $('themes').addEventListener('click', e => { const b = e.target.closest('[data-theme]'); if (b) setTheme(b.dataset.theme); });
+  function toggleSound() { Sfx.toggle(); renderThemes(); }
+  $('soundBtn').onclick = toggleSound; $('gMute').onclick = toggleSound;
+  $('gTheme').onclick = () => { const ks = Object.keys(Renderer.themes); setTheme(ks[(ks.indexOf(theme) + 1) % ks.length]); };
+  $('gBack').onclick = backFromGame; $('gRetry').onclick = retry;
+  $('selBack').onclick = () => leave();
+  $('levels').addEventListener('click', e => { const b = e.target.closest('[data-lv]'); if (b && !b.disabled) startLevel(+b.dataset.lv); });
+  $('waitLeave').onclick = () => leave();
+  $('copy').onclick = () => { try { navigator.clipboard.writeText(roomCode).then(() => ($('copy').textContent = '복사됨!')); } catch (e) {} };
+  $('gFull').hidden = !(isTouch && document.fullscreenEnabled);
+  $('gFull').onclick = () => {
+    const d = document.documentElement;
+    if (document.fullscreenElement) return document.exitFullscreen().catch(() => {});
+    d.requestFullscreen().then(() => { try { window.screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} setTimeout(fit, 300); }).catch(() => {});
+  };
+
+  // ── 온라인 (WebRTC P2P, 방장이 물리 계산) ──
+  let peer = null, conn = null, roomCode = '', lastRecv = 0, pingMs = 0, remote = {}, pending = [], snaps = [];
+  let reconnectTries = 0, reconnectTimer = null, everConnected = false, hostOpen = false, hostTries = 0;
+  const send = m => { if (conn && conn.open) try { conn.send(m); } catch (e) {} };
+  const sendSnap = () => { if (s) { send({ t: 's', i: index, st: Engine.snap(s), ev: pending }); pending = []; } };
+
+  function makePeer(id) {
+    if (!window.Peer) { status('온라인 모듈을 불러오지 못했어요. 새로고침해 보세요', true); return null; }
+    const old = peer; peer = null; if (old) try { old.destroy(); } catch (e) {}
+    const p = id ? new Peer(id, { debug: 0, config: ICE }) : new Peer({ debug: 0, config: ICE });
+    p.on('disconnected', () => setTimeout(() => { if (p === peer && !p.destroyed && p.disconnected) try { p.reconnect(); } catch (e) {} }, 1500));
+    p.on('error', e => onPeerError(p, e));
     return (peer = p);
   }
-  $('host').onclick = () => {
-    const code = Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('');
-    const p = newPeer(PREFIX + code); if (!p) return;
+  function onPeerError(p, e) {
+    if (p !== peer) return;
+    const type = e && e.type;
+    if (type === 'unavailable-id' && mode === 'host' && !hostOpen && hostTries < 4) return hostRoom(hostTries + 1);
+    if (type === 'peer-unavailable') {
+      if (mode === 'guest' && everConnected) return guestReconnect();
+      return leave('방을 찾을 수 없어요. 코드를 확인하세요');
+    }
+    if (type === 'browser-incompatible') return leave('이 브라우저는 온라인 플레이를 지원하지 않아요');
+    if (['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(type)) {
+      if (mode === 'guest' && everConnected) return guestReconnect();
+      if (mode === 'host' && hostOpen) { if (!(conn && conn.open)) notice('온라인 서버와 연결이 불안정해요 · 다시 연결 중...', [['나가기', () => leave()]]); return; }
+      return leave('온라인 서버에 연결할 수 없어요. 인터넷 연결을 확인하세요');
+    }
+    if (!(conn && conn.open)) leave('연결 오류가 났어요 (' + type + ')');
+  }
+  function genCode() { return Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join(''); }
+  function hostRoom(tries = 0) {
+    if (tries === 0) leave();
+    mode = 'host'; hostTries = tries; hostOpen = false; roomCode = genCode();
+    const p = makePeer(PREFIX + roomCode); if (!p) { mode = null; return; }
     status('방 만드는 중...');
-    p.on('open', () => status('방 코드: ' + code + ' — 친구를 기다리는 중'));
-    p.on('connection', c => {
-      if (conn) { c.on('open', () => c.close()); return; }
-      conn = c;
-      c.on('open', () => start('host'));
-      c.on('data', d => { if (d.retry) retry(); else remote = d.input || {}; });
-      c.on('close', () => { if (conn === c) quit('친구의 연결이 끊어졌습니다'); });
-    });
-  };
-  $('join').onclick = () => {
-    const code = $('code').value.trim().toUpperCase();
-    if (code.length !== 5) return status('방 코드 5자리를 입력하세요');
-    const p = newPeer(); if (!p) return;
-    status('접속 중...');
+    const to = setTimeout(() => { if (p === peer && !hostOpen) leave('온라인 서버가 응답하지 않아요. 잠시 후 다시 시도하세요'); }, 12000);
     p.on('open', () => {
-      const c = (conn = p.connect(PREFIX + code));
-      c.on('open', () => { mode = 'guest'; show(true); });
-      c.on('data', d => { if (d.index !== index || !$('title').textContent) loadLevel(d.index); s = d.state && { ...d.state }; });
-      c.on('close', () => { if (conn === c) quit('방과의 연결이 끊어졌습니다'); });
+      clearTimeout(to);
+      if (!hostOpen) { hostOpen = true; status(''); showWait('친구에게 방 코드를 알려주세요', roomCode); }
+      else if (!(conn && conn.open) && screen !== 'wait') lostConn(); else notice(null);
     });
-  };
-
-  function update() {
-    if (!mode) return;
-    tick++;
-    if (mode === 'guest') { if (conn && conn.open) conn.send({ input: mine() }); return; }
-    if (s) {
-      const inputs = mode === 'solo' ? [mine()] : mode === 'local' ? [read(P1), read(P2)] : [mine(), remote];
-      Engine.step(s, inputs);
-      if (s.won && !wonAt) wonAt = tick;
-      if (wonAt && tick - wonAt > 90) loadLevel(index + 1);
-    }
-    if (mode === 'host' && conn && conn.open && tick % 2 === 0) conn.send({ index, state: s });
+    p.on('connection', c => {
+      if (conn && conn.open) { c.on('open', () => { try { c.send({ t: 'full' }); } catch (e) {} setTimeout(() => c.close(), 400); }); return; }
+      attach(c);
+    });
   }
-
-  function box(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
-  function text(t, x, y, size = 20, c = '#fff') { ctx.fillStyle = c; ctx.font = `bold ${size}px system-ui`; ctx.textAlign = 'center'; ctx.fillText(t, x, y); }
-  function draw() {
-    box(0, 0, cv.width, cv.height, '#221e36');
-    if (!s) return text('🎉 탈출 성공!', 480, 280, 48);
-    s.rows.forEach((row, y) => [...row].forEach((c, x) => {
-      const px = x * T, py = y * T;
-      if (c === '#') { box(px, py, T, T, '#5a5480'); box(px + 1, py + 1, T - 2, T - 2, '#6b6496'); }
-      if (c === '^') { ctx.fillStyle = '#ff6b6b'; ctx.beginPath(); for (let i = 0; i < 2; i++) { ctx.moveTo(px + i * 16, py + T); ctx.lineTo(px + i * 16 + 8, py + 10); ctx.lineTo(px + i * 16 + 16, py + T); } ctx.fill(); }
-      if ('ABG'.includes(c)) { if (s.open[c]) { ctx.strokeStyle = '#e0a84e'; ctx.strokeRect(px + 4, py + 4, T - 8, T - 8); } else box(px + 4, py, T - 8, T, '#e0a84e'); }
-    }));
-    for (const p of s.plates) {
-      const px = p.x * T, py = p.y * T;
-      if (p.c === 'L') { box(px + 6, py + 26, 20, 6, '#999'); box(px + (s.lever ? 20 : 8), py + 10, 4, 18, '#ffd166'); }
-      else box(px + 3, py + 27, 26, 5, '#4ecdc4');
+  function joinRoom() {
+    const code = $('code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 5) return status('방 코드 5자리를 입력하세요', true);
+    leave(); Sfx.ensure();
+    mode = 'guest'; roomCode = code; everConnected = false;
+    const p = makePeer(); if (!p) { mode = null; return; }
+    status('접속 중...');
+    const to = setTimeout(() => { if (p === peer && !p.open) leave('온라인 서버가 응답하지 않아요. 잠시 후 다시 시도하세요'); }, 12000);
+    p.on('open', () => { clearTimeout(to); if (mode === 'guest' && !everConnected && !(conn && conn.open)) attach(p.connect(PREFIX + code, CONN_OPTS)); });
+  }
+  function attach(c) {
+    if (!c) return;
+    if (conn && conn !== c) { const old = conn; conn = null; try { old.close(); } catch (e) {} }
+    conn = c;
+    const to = setTimeout(() => { if (conn === c && !c.open) lostConn(); }, 10000);
+    c.on('open', () => { clearTimeout(to); if (conn !== c) return; lastRecv = Date.now(); reconnectTries = 0; send({ t: 'hi', v: VERSION }); onConnected(); });
+    c.on('data', d => { if (conn !== c || !d || typeof d !== 'object') return; lastRecv = Date.now(); onData(d); });
+    c.on('close', () => { if (conn === c) lostConn(); });
+    c.on('error', () => { if (conn === c) lostConn(); });
+  }
+  function onConnected() {
+    notice(null); clearTimeout(reconnectTimer);
+    if (mode === 'host') {
+      if (screen === 'wait') openSelect();
+      else if (screen === 'select') send({ t: 'sel' });
+      else sendSnap();
+    } else {
+      everConnected = true; status('');
+      if (screen !== 'game') showWait('방장이 방을 고르는 중...');
     }
-    const d = s.door; box(d.x * T + 2, d.y * T - 16, 28, 48, s.hasKey ? '#7bd88f' : '#8a5a3b'); text(s.hasKey ? '출구' : '잠김', d.x * T + 16, d.y * T - 22, 13);
-    if (!s.hasKey) text('🔑', s.key.x * T + 16, s.key.y * T + 24, 24);
-    const [a, b] = s.players;
-    if (b) {
-      const dist = Math.hypot(b.x - a.x, b.y - a.y), sag = Math.max(0, s.rope - dist) * 0.35;
-      ctx.strokeStyle = sag ? '#d9c39a' : '#ffe9b0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(a.x + 11, a.y + 16);
-      ctx.quadraticCurveTo((a.x + b.x) / 2 + 11, (a.y + b.y) / 2 + 16 + sag, b.x + 11, b.y + 16); ctx.stroke(); ctx.lineWidth = 1;
+  }
+  function lostConn() {
+    const c = conn; conn = null; remote = {};
+    if (c) try { c.close(); } catch (e) {}
+    if (mode === 'host') {
+      if (screen === 'wait') return;
+      notice(`친구 연결이 끊겼어요 · 코드 ${roomCode}로 다시 들어오면 이어서 해요`, [['나가기', () => leave()]]);
+    } else if (mode === 'guest') {
+      if (!everConnected) return leave('연결하지 못했어요. 다른 와이파이나 모바일 데이터로 시도해 보세요');
+      guestReconnect();
     }
+  }
+  function guestReconnect() {
+    if (mode !== 'guest' || (conn && conn.open)) return;
+    clearTimeout(reconnectTimer);
+    if (reconnectTries >= 10) return leave('방장과 다시 연결하지 못했어요');
+    reconnectTries++;
+    notice(`연결이 끊겼어요 · 다시 연결 중 (${reconnectTries}/10)`, [['나가기', () => leave()]]);
+    reconnectTimer = setTimeout(() => {
+      if (mode !== 'guest' || (conn && conn.open)) return;
+      if (!peer || peer.destroyed) { const p = makePeer(); if (!p) return leave(); p.on('open', () => { if (mode === 'guest' && !(conn && conn.open)) attach(p.connect(PREFIX + roomCode, CONN_OPTS)); }); reconnectTimer = setTimeout(guestReconnect, 8000); return; }
+      if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} reconnectTimer = setTimeout(guestReconnect, 3000); return; }
+      attach(peer.connect(PREFIX + roomCode, CONN_OPTS));
+    }, 1500);
+  }
+  function onData(d) {
+    switch (d.t) {
+      case 'hi': if (d.v !== VERSION) leave('게임 버전이 달라요. 둘 다 새로고침해 주세요'); break;
+      case 'ping': send({ t: 'pong', ts: d.ts }); break;
+      case 'pong': pingMs = Date.now() - d.ts; break;
+      case 'full': leave('방이 이미 꽉 찼어요'); break;
+      case 'bye': if (mode === 'guest') leave('방장이 방을 닫았어요'); else lostConn(); break;
+      case 'i': if (mode === 'host') remote = unpack(d.k | 0); break;
+      case 'retry': if (mode === 'host') retry(); break;
+      case 'sel': if (mode === 'guest') { s = null; overlay(null); showWait('방장이 방을 고르는 중...'); } break;
+      case 's': if (mode === 'guest') onSnap(d); break;
+    }
+  }
+  function onSnap(d) {
+    const lv = LEVELS.coop[d.i];
+    if (!lv || !d.st) return;
+    if (!s || d.i !== index || screen !== 'game') {
+      index = d.i; level = lv; s = Engine.load(level); R.setLevel(s); snaps = [];
+      resultShown = false; overlay(null); showScreen('game'); buildTouch(); showHint();
+    }
+    snaps.push({ at: performance.now(), st: d.st }); if (snaps.length > 8) snaps.shift();
+    for (const e of d.ev || []) fx(e);
+    if (d.st.w && !resultShown) { Engine.apply(s, d.st); resultShown = true; setTimeout(() => { if (s && s.won && mode === 'guest') showResult(); }, 700); }
+    if (!d.st.w && resultShown) { resultShown = false; overlay(null); R.reset(); }
+  }
+  // 받은 상태 두 개 사이를 부드럽게 이어서 그림
+  function guestView(now) {
+    if (!snaps.length) return;
+    const t = now - 60;
+    let a = snaps[0], b = snaps[snaps.length - 1];
+    for (let i = 0; i < snaps.length - 1; i++) if (snaps[i].at <= t && snaps[i + 1].at >= t) { a = snaps[i]; b = snaps[i + 1]; break; }
+    if (t <= a.at || a === b) { Engine.apply(s, (t <= a.at ? a : b).st); return; }
+    const k = Math.min(1, (t - a.at) / Math.max(1, b.at - a.at));
+    Engine.apply(s, b.st);
     s.players.forEach((p, i) => {
-      box(p.x, p.y, Engine.PW, Engine.PH, ['#58a6ff', '#ff9ecb'][i]);
-      box(p.x + 5, p.y + 7, 4, 5, '#14121f'); box(p.x + 13, p.y + 7, 4, 5, '#14121f');
-      if (p.hold) { ctx.strokeStyle = '#fff'; ctx.strokeRect(p.x - 2, p.y - 2, Engine.PW + 4, Engine.PH + 4); }
-      if (b) text(i + 1 + 'P', p.x + 11, p.y - 5, 12);
+      const pa = a.st.p[i], pb = b.st.p[i];
+      if (pa && pb && Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) < 64) { p.x = pa[0] + (pb[0] - pa[0]) * k; p.y = pa[1] + (pb[1] - pa[1]) * k; }
     });
-    text('실패 ' + s.deaths, 90, 55, 16);
-    if (s.won) text('방 탈출!', 480, 200, 44, '#ffd166');
+    s.tick = a.st.tk + (b.st.tk - a.st.tk) * k; Engine.placeMovers(s, s.tick);
   }
+  function leave(msg) {
+    clearTimeout(reconnectTimer);
+    const p = peer, c = conn; conn = null; peer = null;
+    if (c && c.open) try { c.send({ t: 'bye' }); } catch (e) {}
+    setTimeout(() => { try { c && c.close(); } catch (e) {} try { p && p.destroy(); } catch (e) {} }, 200);
+    mode = null; s = null; level = null; resultShown = false; snaps = []; remote = {}; pending = [];
+    everConnected = false; hostOpen = false; reconnectTries = 0; pingMs = 0;
+    notice(null); overlay(null); showScreen('menu'); status(msg || '', !!msg);
+  }
+  $('host').onclick = () => { Sfx.ensure(); hostRoom(0); };
+  $('join').onclick = joinRoom;
+  addEventListener('pagehide', () => { if (conn && conn.open) try { conn.send({ t: 'bye' }); } catch (e) {} });
+  setInterval(() => {
+    if (!conn || !conn.open) return;
+    send({ t: 'ping', ts: Date.now() });
+    if (Date.now() - lastRecv > 7000) lostConn();
+  }, 1000);
 
-  // 화면 주사율과 관계없이 초당 60번 계산
+  // ── 게임 루프 ──
+  function fx(e) { R.fx(e, s); Sfx.play(e[0]); }
+  function update() {
+    tick++;
+    if (screen !== 'game' || !s) return;
+    if (mode === 'guest') { if (tick % 2 === 0) send({ t: 'i', k: pack(myInput()) }); R.tick(s); return; }
+    const paused = mode === 'host' && !(conn && conn.open);
+    if (!paused && !resultShown && !s.won) {
+      const inp = mode === 'local' ? [or(read(P1), touchState(0), pad(0)), or(read(P2), touchState(1), pad(1))]
+        : mode === 'solo' ? [myInput()] : [myInput(), remote];
+      Engine.step(s, inp);
+      for (const e of s.ev) { fx(e); if (mode === 'host') pending.push(e); }
+      if (s.won) wonTick = tick;
+    }
+    if (s.won && !resultShown && tick - wonTick > 50) showResult();
+    R.tick(s);
+    if (mode === 'host' && tick % 2 === 0) sendSnap();
+  }
+  let barCache = '';
+  function updateBar() {
+    const net = mode === 'host' || mode === 'guest' ? (conn && conn.open ? `📶 ${pingMs}ms` : '📵') : '';
+    const txt = [`${index + 1}. ${level.name}`, fmt(s.time), `💀 ${s.deaths}`, net].join('|');
+    if (txt === barCache) return; barCache = txt;
+    $('gTitle').textContent = `${index + 1}. ${level.name}`;
+    $('gClock').textContent = '⏱ ' + fmt(s.time) + ` / ${level.par}초`;
+    $('gDeaths').textContent = `💀 ${s.deaths}`;
+    $('gNet').textContent = net;
+  }
   let last = performance.now(), acc = 0;
   function frame(now) {
-    acc = Math.min(acc + now - last, 100); last = now;
-    while (acc >= 1000 / 60) { update(); acc -= 1000 / 60; }
-    if (mode) draw();
+    acc = Math.min(acc + now - last, 250); last = now;
+    while (acc >= STEP) { update(); acc -= STEP; }
+    if (screen === 'game' && s && level) {
+      try {
+        if (mode === 'guest') guestView(now);
+        R.draw(s, { paused: mode === 'host' && !(conn && conn.open) });
+        updateBar();
+      } catch (e) { console.error(e); }
+    }
     requestAnimationFrame(frame);
   }
+  renderThemes();
   requestAnimationFrame(frame);
+  window.__game = { get s() { return s; }, get mode() { return mode; }, get screen() { return screen; }, startLevel, setMode: m => { mode = m; } };
 })();

@@ -2,33 +2,84 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14121f">
 <title>줄줄이 방탈출</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="menu">
-  <h1>줄줄이 방탈출</h1>
-  <p>줄에 묶인 채로 탈출하는 협동 점프맵</p>
-  <button data-mode="solo">혼자 하기</button>
-  <button data-mode="local">둘이서 (한 키보드)</button>
-  <button id="host">온라인 방 만들기</button>
-  <div class="row"><input id="code" maxlength="5" placeholder="방 코드" autocomplete="off"><button id="join">참가</button></div>
-  <p id="status"></p>
-  <p class="help">1P: A·D 이동, W 점프, S 버티기<br>2P: ←·→ 이동, ↑ 점프, ↓ 버티기<br>R 다시 시작 · Esc 메뉴</p>
-</div>
-<div id="game" hidden>
-  <div id="bar"><span id="title"></span><button id="retry">다시</button><button id="quit">메뉴</button></div>
-  <canvas id="cv" width="960" height="544"></canvas>
-  <p id="hint"></p>
-  <div id="touch">
-    <div><button data-k="left">◀</button><button data-k="right">▶</button></div>
-    <div><button data-k="hold">버티기</button><button data-k="jump">점프</button></div>
+<div id="notice" hidden></div>
+
+<section id="menu" class="screen">
+  <div class="logo"><h1>줄줄이 방탈출</h1><p class="sub">줄에 묶인 채로 함께 탈출하는 점프맵 · 100개의 방</p></div>
+  <div class="card">
+    <button data-mode="solo">🧍 혼자 하기</button>
+    <button data-mode="local">👥 둘이서 (한 기기)</button>
   </div>
-</div>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <div class="card">
+    <h2>🌐 온라인 2인</h2>
+    <button id="host">방 만들기</button>
+    <div class="row"><input id="code" maxlength="5" placeholder="방 코드 5자리" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="join">참가</button></div>
+    <p id="status" role="status"></p>
+  </div>
+  <div class="card">
+    <h2>🎨 그래픽</h2>
+    <div id="themes" class="row"></div>
+    <button id="soundBtn" class="ghost"></button>
+  </div>
+  <details class="card help">
+    <summary>조작법</summary>
+    <table>
+      <tr><th></th><th>이동</th><th>점프</th><th>버티기</th></tr>
+      <tr><td>1P</td><td>A · D</td><td>W</td><td>S</td></tr>
+      <tr><td>2P</td><td>← · →</td><td>↑</td><td>↓</td></tr>
+    </table>
+    <p>혼자·온라인: 둘 다 사용 가능 (스페이스도 점프) · 게임패드 지원<br>R 다시 · Esc 목록 · M 소리</p>
+    <p>버티기: 끌려가지 않고, 공중에 매달린 친구 쪽 줄을 감아올려요.<br>점프를 짧게 누르면 낮게 뛰어요.</p>
+  </details>
+</section>
+
+<section id="select" class="screen wide" hidden>
+  <div class="head"><button id="selBack" class="ghost">←</button><h2 id="selTitle"></h2><span id="selStars"></span></div>
+  <p class="mut">★ 탈출 · ★ 한 번도 안 죽기 · ★ 목표 시간 안에</p>
+  <div id="levels"></div>
+</section>
+
+<section id="wait" class="screen" hidden>
+  <div class="card">
+    <p id="waitText"></p>
+    <div id="waitCode" hidden><div id="codeBig"></div><button id="copy" class="ghost">코드 복사</button></div>
+    <div class="dots"><i></i><i></i><i></i></div>
+    <button id="waitLeave" class="ghost">나가기</button>
+  </div>
+</section>
+
+<section id="game" hidden>
+  <div id="bar">
+    <button id="gBack" title="목록 (Esc)">☰</button>
+    <span id="gTitle" class="t"></span>
+    <span id="gClock" class="m"></span>
+    <span id="gDeaths" class="m"></span>
+    <span id="gNet" class="m"></span>
+    <button id="gRetry" title="다시 (R)">↺</button>
+    <button id="gTheme" title="그래픽 바꾸기">🎨</button>
+    <button id="gMute" title="소리 (M)"></button>
+    <button id="gFull" title="전체 화면" hidden>⛶</button>
+  </div>
+  <div id="stage">
+    <canvas id="cv" width="960" height="544"></canvas>
+    <div id="hint"></div>
+    <div id="overlay" hidden></div>
+    <div id="touch" hidden></div>
+  </div>
+</section>
+
+<script src="js/vendor/peerjs.min.js"></script>
 <script src="js/levels.js"></script>
+<script src="js/levels-gen.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/render.js"></script>
+<script src="js/audio.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>
