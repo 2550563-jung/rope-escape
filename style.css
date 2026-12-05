@@ -72,3 +72,8 @@ canvas{display:block;border-radius:10px;touch-action:none;max-width:100%}
 .key{padding:7px 4px;width:100%;background:var(--panel2);font-size:14px}.key.wait{background:#7a5a1c;animation:pulse 1s infinite}
 .res.pause{gap:8px;min-width:240px}
 .lv small.tm{color:var(--gold)}.lv small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.nick{display:flex;gap:10px;align-items:center;color:var(--mut);font-size:14px}.nick input{flex:1;text-transform:none;letter-spacing:0;text-align:left}
+#rooms{display:flex;flex-direction:column;gap:8px}
+.room{display:flex;align-items:center;gap:10px;background:var(--panel);padding:10px 12px;border-radius:12px;text-align:left}
+.room div{flex:1;display:flex;flex-direction:column}.room small{color:var(--mut)}.room span{color:var(--gold);font-weight:700}.room button{padding:9px 16px}

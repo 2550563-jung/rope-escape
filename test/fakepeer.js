@@ -13,17 +13,22 @@
     constructor(id, opts) {
       super(); if (id && typeof id === 'object') id = null;
       this.id = id || rid(); this.conns = new Map(); this.destroyed = false; this.disconnected = false; this.open = false;
-      peers.add(this); setTimeout(() => { this.open = true; this.emit('open', this.id); }, 30);
+      peers.add(this); this._nonce = rid(); this._taken = false;
+      bc.postMessage({ type: 'who', id: this.id, nonce: this._nonce });
+      setTimeout(() => { if (this._taken) { peers.delete(this); this.emit('error', { type: 'unavailable-id' }); return; } this.open = true; this.emit('open', this.id); }, 60);
     }
-    connect(to) {
-      const c = new Conn(this, to, rid()); this.conns.set(c.cid, c);
-      bc.postMessage({ type: 'conn', from: this.id, to, cid: c.cid });
+    connect(to, opts = {}) {
+      const c = new Conn(this, to, rid()); c.metadata = opts.metadata; this.conns.set(c.cid, c);
+      bc.postMessage({ type: 'conn', from: this.id, to, cid: c.cid, meta: opts.metadata || null });
       c._t = setTimeout(() => { if (!c.open) this.emit('error', { type: 'peer-unavailable' }); }, 800);
       return c;
     }
     _msg(m) {
-      if (this.destroyed || m.to !== this.id) return;
-      if (m.type === 'conn') { const c = new Conn(this, m.from, m.cid); this.conns.set(m.cid, c); this.emit('connection', c); bc.postMessage({ type: 'accept', cid: m.cid, to: m.from }); setTimeout(() => { c.open = true; c.emit('open'); }, 10); }
+      if (this.destroyed) return;
+      if (m.type === 'who' && m.id === this.id && m.nonce !== this._nonce && this.open) { bc.postMessage({ type: 'taken', nonce: m.nonce }); return; }
+      if (m.type === 'taken' && m.nonce === this._nonce) { this._taken = true; return; }
+      if (m.to !== this.id) return;
+      if (m.type === 'conn') { const c = new Conn(this, m.from, m.cid); c.metadata = m.meta; this.conns.set(m.cid, c); this.emit('connection', c); bc.postMessage({ type: 'accept', cid: m.cid, to: m.from }); c.open = true; setTimeout(() => c.emit('open'), 10); }
       const c = this.conns.get(m.cid); if (!c) return;
       if (m.type === 'accept') { clearTimeout(c._t); c.open = true; c.emit('open'); }
       if (m.type === 'data' && c.open) c.emit('data', m.data);

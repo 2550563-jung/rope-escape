@@ -35,7 +35,7 @@
   // ── 화면 전환 ──
   function showScreen(name) {
     screen = name;
-    for (const id of ['menu', 'select', 'wait', 'game']) $(id).hidden = id !== name;
+    for (const id of ['menu', 'select', 'wait', 'game', 'lobby']) $(id).hidden = id !== name;
     if (name === 'game') requestAnimationFrame(fit);
   }
   function overlay(html) { const o = $('overlay'); o.hidden = !html; o.innerHTML = html || ''; }
@@ -180,6 +180,7 @@
       if (e.code === 'KeyM') toggleSound();
       if (e.code === 'Enter' && resultShown && mode !== 'guest') startLevel(index + 1 < list().length ? index + 1 : index);
     } else if (screen === 'select' && e.code === 'Escape') leave();
+    else if (screen === 'lobby' && e.code === 'Escape') { closeLobbyPeer(); showScreen('menu'); }
   });
   addEventListener('keyup', e => { keys[e.code] = false; });
   const clearInput = () => { for (const k in keys) keys[k] = false; tCount[0] = {}; tCount[1] = {}; ptr.clear(); document.querySelectorAll('#touch .on').forEach(b => b.classList.remove('on')); };
@@ -266,7 +267,7 @@
   function onPeerError(p, e) {
     if (p !== peer) return;
     const type = e && e.type;
-    if (type === 'unavailable-id' && mode === 'host' && !hostOpen && hostTries < 4) return hostRoom(hostTries + 1);
+    if (type === 'unavailable-id' && mode === 'host' && !hostOpen && hostTries < (isPublic ? PUB_SLOTS : 4)) return hostRoom(hostTries + 1, isPublic);
     if (type === 'peer-unavailable') {
       if (mode === 'guest' && everConnected) return guestReconnect();
       return leave('방을 찾을 수 없어요. 코드를 확인하세요');
@@ -280,18 +281,29 @@
     if (!(conn && conn.open)) leave('연결 오류가 났어요 (' + type + ')');
   }
   function genCode() { return Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join(''); }
-  function hostRoom(tries = 0) {
-    if (tries === 0) leave();
-    mode = 'host'; hostTries = tries; hostOpen = false; roomCode = genCode();
-    const p = makePeer(PREFIX + roomCode); if (!p) { mode = null; return; }
-    status('방 만드는 중...');
+  // 공개 방: 정해진 번호(슬롯) 아이디를 차지해서 열고, 목록은 슬롯마다 잠깐 접속해 정보를 물어봄
+  const PUB_SLOTS = 12, pubId = n => PREFIX + 'pub-' + n;
+  let isPublic = false, targetId = '', partnerName = '';
+  const ADJ = ['용감한', '재빠른', '졸린', '신난', '배고픈', '반짝이는', '수줍은', '씩씩한', '느긋한', '엉뚱한'];
+  const ANI = ['도마뱀', '고양이', '펭귄', '여우', '수달', '판다', '토끼', '다람쥐', '고슴도치', '부엉이'];
+  let nick = store.get('nick', '') || `${ADJ[Math.random() * 10 | 0]} ${ANI[Math.random() * 10 | 0]}`;
+  const cleanNick = t => String(t || '').replace(/[<>&"]/g, '').trim().slice(0, 12);
+  function roomInfo() { return { t: 'info', v: VERSION, name: nick, n: conn && conn.open ? 2 : 1, lv: screen === 'game' && level ? index + 1 : 0 }; }
+  function hostRoom(tries = 0, pub = false) {
+    if (tries === 0) { leave(); closeLobbyPeer(); }
+    if (pub && tries >= PUB_SLOTS) return leave('공개 방 자리가 모두 찼어요. 잠시 후 다시 시도하세요');
+    mode = 'host'; hostTries = tries; hostOpen = false; isPublic = pub;
+    roomCode = pub ? '공개 ' + (tries + 1) + '번' : genCode();
+    const p = makePeer(pub ? pubId(tries) : PREFIX + roomCode); if (!p) { mode = null; return; }
+    status('방 만드는 중...'); showWait('방 만드는 중...');
     const to = setTimeout(() => { if (p === peer && !hostOpen) leave('온라인 서버가 응답하지 않아요. 잠시 후 다시 시도하세요'); }, 12000);
     p.on('open', () => {
       clearTimeout(to);
-      if (!hostOpen) { hostOpen = true; status(''); showWait('친구에게 방 코드를 알려주세요', roomCode); }
+      if (!hostOpen) { hostOpen = true; status(''); showWait(pub ? `공개 방(${roomCode})을 열었어요 · 누구나 들어올 수 있어요` : '친구에게 방 코드를 알려주세요', pub ? null : roomCode); }
       else if (!(conn && conn.open) && screen !== 'wait') lostConn(); else notice(null);
     });
     p.on('connection', c => {
+      if (c.metadata && c.metadata.probe) { c.on('open', () => { try { c.send(roomInfo()); } catch (e) {} setTimeout(() => { try { c.close(); } catch (e) {} }, 300); }); return; }
       if (conn && conn.open) { c.on('open', () => { try { c.send({ t: 'full' }); } catch (e) {} setTimeout(() => c.close(), 400); }); return; }
       attach(c);
     });
@@ -299,19 +311,72 @@
   function joinRoom() {
     const code = $('code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (code.length !== 5) return status('방 코드 5자리를 입력하세요', true);
-    leave(); Sfx.ensure();
-    mode = 'guest'; roomCode = code; everConnected = false;
-    const p = makePeer(); if (!p) { mode = null; return; }
-    status('접속 중...');
-    const to = setTimeout(() => { if (p === peer && !p.open) leave('온라인 서버가 응답하지 않아요. 잠시 후 다시 시도하세요'); }, 12000);
-    p.on('open', () => { clearTimeout(to); if (mode === 'guest' && !everConnected && !(conn && conn.open)) attach(p.connect(PREFIX + code, CONN_OPTS)); });
+    joinTarget(PREFIX + code, code);
   }
+  function joinTarget(id, label) {
+    leave(); closeLobbyPeer(); Sfx.ensure();
+    mode = 'guest'; roomCode = label; targetId = id; everConnected = false;
+    const p = makePeer(); if (!p) { mode = null; return; }
+    showWait('접속 중...');
+    const to = setTimeout(() => { if (p === peer && !p.open) leave('온라인 서버가 응답하지 않아요. 잠시 후 다시 시도하세요'); }, 12000);
+    p.on('open', () => { clearTimeout(to); if (mode === 'guest' && !everConnected && !(conn && conn.open)) attach(p.connect(targetId, CONN_OPTS)); });
+  }
+
+  // ── 공개 방 목록 ──
+  let lobbyPeer = null, lobbyRooms = [];
+  function closeLobbyPeer() { const p = lobbyPeer; lobbyPeer = null; if (p) setTimeout(() => { try { p.destroy(); } catch (e) {} }, 100); }
+  function openLobby() { leave(); showScreen('lobby'); $('nick').value = nick; scanRooms(); }
+  function scanRooms(cb) {
+    closeLobbyPeer();
+    if (!window.Peer) { $('lobbyStatus').textContent = '온라인 모듈을 불러오지 못했어요. 새로고침해 보세요'; return; }
+    $('lobbyStatus').textContent = '공개 방을 찾는 중...'; $('rooms').innerHTML = '<div class="dots"><i></i><i></i><i></i></div>';
+    const p = (lobbyPeer = new Peer({ debug: 0, config: ICE })), found = [];
+    let done = false;
+    const finish = () => {
+      if (done || p !== lobbyPeer) return; done = true;
+      lobbyRooms = found.sort((a, b) => a.players - b.players || a.n - b.n);
+      renderRooms(); if (cb) cb(lobbyRooms); closeLobbyPeer();
+    };
+    p.on('error', e => { if (e && e.type !== 'peer-unavailable' && p === lobbyPeer && !done) { done = true; $('lobbyStatus').textContent = '온라인 서버에 연결할 수 없어요. 인터넷을 확인하세요'; $('rooms').innerHTML = ''; } });
+    p.on('open', () => {
+      let left = PUB_SLOTS;
+      for (let n = 0; n < PUB_SLOTS; n++) {
+        let c, ended = false;
+        const end = () => { if (ended) return; ended = true; if (--left === 0) finish(); };
+        try { c = p.connect(pubId(n), { reliable: true, serialization: 'json', metadata: { probe: 1 } }); } catch (e) { end(); continue; }
+        c.on('data', d => {
+          if (d && d.t === 'info') found.push({ n, name: cleanNick(d.name) || '이름 없음', players: d.n | 0, lv: d.lv | 0, old: d.v !== VERSION });
+          try { c.close(); } catch (e) {} end();
+        });
+        c.on('close', end); c.on('error', end);
+        setTimeout(end, 3500);
+      }
+    });
+    setTimeout(finish, 6000);
+  }
+  function renderRooms() {
+    const open = lobbyRooms.filter(r => r.players < 2 && !r.old).length;
+    $('lobbyStatus').textContent = lobbyRooms.length ? `공개 방 ${lobbyRooms.length}개 · 들어갈 수 있는 방 ${open}개` : '';
+    $('rooms').innerHTML = lobbyRooms.length ? lobbyRooms.map(r => `<div class="room"><div><b>${esc(r.name)}</b><small>${r.old ? '게임 버전이 달라요' : r.lv ? r.lv + '번 방 진행 중' : '대기 중'}</small></div><span>${r.players}/2</span><button data-join="${r.n}" ${r.players >= 2 || r.old ? 'disabled' : ''}>${r.players >= 2 ? '꽉 참' : '참가'}</button></div>`).join('')
+      : '<p class="mut">열린 공개 방이 없어요.<br>⚡ 빠른 매칭을 누르면 방을 만들고 다른 사람을 기다려요.</p>';
+  }
+  function quickMatch() {
+    $('lobbyStatus').textContent = '빈자리가 있는 방을 찾는 중...';
+    scanRooms(rooms => { const r = rooms.find(x => x.players < 2 && !x.old); if (r) joinTarget(pubId(r.n), '공개 ' + (r.n + 1) + '번'); else hostRoom(0, true); });
+  }
+  $('openLobby').onclick = () => { Sfx.ensure(); openLobby(); };
+  $('lobbyBack').onclick = () => { closeLobbyPeer(); showScreen('menu'); };
+  $('lobbyRefresh').onclick = () => scanRooms();
+  $('quick').onclick = quickMatch;
+  $('pubHost').onclick = () => hostRoom(0, true);
+  $('rooms').onclick = e => { const b = e.target.closest('[data-join]'); if (b && !b.disabled) joinTarget(pubId(+b.dataset.join), '공개 ' + (+b.dataset.join + 1) + '번'); };
+  $('nick').onchange = () => { nick = cleanNick($('nick').value) || nick; $('nick').value = nick; store.set('nick', nick); };
   function attach(c) {
     if (!c) return;
     if (conn && conn !== c) { const old = conn; conn = null; try { old.close(); } catch (e) {} }
     conn = c;
     const to = setTimeout(() => { if (conn === c && !c.open) lostConn(); }, 10000);
-    c.on('open', () => { clearTimeout(to); if (conn !== c) return; lastRecv = Date.now(); reconnectTries = 0; send({ t: 'hi', v: VERSION }); onConnected(); });
+    c.on('open', () => { clearTimeout(to); if (conn !== c) return; lastRecv = Date.now(); reconnectTries = 0; send({ t: 'hi', v: VERSION, name: nick }); onConnected(); });
     c.on('data', d => { if (conn !== c || !d || typeof d !== 'object') return; lastRecv = Date.now(); onData(d); });
     c.on('close', () => { if (conn === c) lostConn(); });
     c.on('error', () => { if (conn === c) lostConn(); });
@@ -346,14 +411,14 @@
     notice(`연결이 끊겼어요 · 다시 연결 중 (${reconnectTries}/10)`, [['나가기', () => leave()]]);
     reconnectTimer = setTimeout(() => {
       if (mode !== 'guest' || (conn && conn.open)) return;
-      if (!peer || peer.destroyed) { const p = makePeer(); if (!p) return leave(); p.on('open', () => { if (mode === 'guest' && !(conn && conn.open)) attach(p.connect(PREFIX + roomCode, CONN_OPTS)); }); reconnectTimer = setTimeout(guestReconnect, 8000); return; }
+      if (!peer || peer.destroyed) { const p = makePeer(); if (!p) return leave(); p.on('open', () => { if (mode === 'guest' && !(conn && conn.open)) attach(p.connect(targetId, CONN_OPTS)); }); reconnectTimer = setTimeout(guestReconnect, 8000); return; }
       if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} reconnectTimer = setTimeout(guestReconnect, 3000); return; }
-      attach(peer.connect(PREFIX + roomCode, CONN_OPTS));
+      attach(peer.connect(targetId, CONN_OPTS));
     }, 1500);
   }
   function onData(d) {
     switch (d.t) {
-      case 'hi': if (d.v !== VERSION) leave('게임 버전이 달라요. 둘 다 새로고침해 주세요'); break;
+      case 'hi': if (d.v !== VERSION) leave('게임 버전이 달라요. 둘 다 새로고침해 주세요'); else partnerName = cleanNick(d.name); break;
       case 'ping': send({ t: 'pong', ts: d.ts }); break;
       case 'pong': pingMs = Date.now() - d.ts; break;
       case 'full': leave('방이 이미 꽉 찼어요'); break;
@@ -399,7 +464,7 @@
     if (c && c.open) try { c.send({ t: 'bye' }); } catch (e) {}
     setTimeout(() => { try { c && c.close(); } catch (e) {} try { p && p.destroy(); } catch (e) {} }, 200);
     mode = null; s = null; level = null; resultShown = false; paused = false; remoteColor = null; snaps = []; remote = {}; pending = [];
-    everConnected = false; hostOpen = false; reconnectTries = 0; pingMs = 0;
+    everConnected = false; hostOpen = false; reconnectTries = 0; pingMs = 0; isPublic = false; partnerName = '';
     notice(null); overlay(null); showScreen('menu'); status(msg || '', !!msg);
   }
   $('host').onclick = () => { Sfx.ensure(); hostRoom(0); };
@@ -477,7 +542,7 @@
   }
   let barCache = '';
   function updateBar() {
-    const net = mode === 'host' || mode === 'guest' ? (conn && conn.open ? `📶 ${pingMs}ms` : '📵') : '';
+    const net = mode === 'host' || mode === 'guest' ? (conn && conn.open ? `📶 ${pingMs}ms${partnerName ? ' · ' + partnerName : ''}` : '📵') : '';
     const txt = [`${index + 1}. ${level.name}`, fmt(s.time), `💀 ${s.deaths}`, net].join('|');
     if (txt === barCache) return; barCache = txt;
     $('gTitle').textContent = `${index + 1}. ${level.name}`;
@@ -500,5 +565,5 @@
   }
   renderThemes();
   requestAnimationFrame(frame);
-  window.__game = { get s() { return s; }, get mode() { return mode; }, get screen() { return screen; }, startLevel, setMode: m => { mode = m; } };
+  window.__game = { get R() { return R; }, get s() { return s; }, get mode() { return mode; }, get screen() { return screen; }, startLevel, setMode: m => { mode = m; } };
 })();

@@ -25,7 +25,8 @@
   </div>
   <div class="card">
     <h2>🌐 온라인 2인</h2>
-    <button id="host">방 만들기</button>
+    <button id="openLobby">🌍 공개 방 찾기 · 빠른 매칭</button>
+    <button id="host" class="ghost">🔒 비공개 방 만들기 (코드)</button>
     <div class="row"><input id="code" maxlength="5" placeholder="방 코드 5자리" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="join">참가</button></div>
     <p id="status" role="status"></p>
   </div>
@@ -44,6 +45,14 @@
     <p>혼자·온라인: 둘 다 사용 가능 (스페이스도 점프) · 게임패드 지원 · 키는 ⚙ 설정에서 바꿀 수 있어요<br>Esc 일시정지 · R 처음부터 · H 힌트 · M 소리 · Q 핑(온라인, 화면 클릭도 가능)</p>
     <p>버티기: 끌려가지 않고, 공중에 매달린 친구 쪽 줄을 감아올려요.<br>점프를 짧게 누르면 낮게 뛰어요.</p>
   </details>
+</section>
+
+<section id="lobby" class="screen" hidden>
+  <div class="head"><button id="lobbyBack" class="ghost">←</button><h2>🌍 공개 방</h2><button id="lobbyRefresh" class="ghost" title="새로고침">🔄</button></div>
+  <label class="nick">내 닉네임 <input id="nick" maxlength="12" autocomplete="off"></label>
+  <div class="row"><button id="quick">⚡ 빠른 매칭</button><button id="pubHost" class="ghost">＋ 공개 방 만들기</button></div>
+  <p id="lobbyStatus" class="mut"></p>
+  <div id="rooms"></div>
 </section>
 
 <section id="select" class="screen wide" hidden>

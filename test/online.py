@@ -71,7 +71,26 @@ with sync_playwright() as p:
 
     host.click('#gBack'); host.click('[data-a=select]'); host.click('#selBack'); guest.wait_for_timeout(600)
     check('방장이 나가면 친구에게 안내: ' + guest.text_content('#status'), '닫았' in guest.text_content('#status'))
-    host.click('#gBack') if False else None
+    # ── 공개 방 ──
+    h2, g2, g3 = ctx.new_page(), ctx.new_page(), ctx.new_page()
+    for pg in (h2, g2, g3):
+        pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto('http://game.test/index.html')
+    g2.click('#openLobby'); g2.wait_for_timeout(4500)
+    check('공개 방이 없을 때 목록: ' + g2.text_content('#rooms')[:20], '없어요' in g2.text_content('#rooms'))
+    h2.click('#openLobby'); h2.fill('#nick', '테스트방장'); h2.dispatch_event('#nick', 'change'); h2.click('#pubHost'); h2.wait_for_timeout(500)
+    check('공개 방 만들기 → 대기: ' + h2.text_content('#waitText'), '공개 방' in h2.text_content('#waitText'))
+    g2.click('#lobbyRefresh'); g2.wait_for_timeout(4500)
+    check('목록에 방장 이름 표시: ' + g2.text_content('#rooms')[:30], '테스트방장' in g2.text_content('#rooms'))
+    g2.click('[data-join]'); g2.wait_for_timeout(900)
+    check('목록에서 참가 → 방장은 방 고르기', h2.evaluate('__game.screen') == 'select' and g2.evaluate('__game.screen') == 'wait')
+    g3.click('#openLobby'); g3.wait_for_timeout(4500)
+    check('꽉 찬 방은 참가 버튼 비활성', g3.locator('[data-join][disabled]').count() == 1)
+    g3.click('#quick'); g3.wait_for_timeout(5500)
+    check('빠른 매칭: 빈 방이 없으면 새 공개 방을 만듦: ' + g3.text_content('#waitText'), '공개 방' in g3.text_content('#waitText'))
+    h2.click('[data-lv="0"]'); g2.wait_for_timeout(600)
+    g2.evaluate("() => document.getElementById('cv').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true, clientX: 300, clientY: 300}))"); h2.wait_for_timeout(400)
+    check('핑이 상대 화면에 표시', h2.evaluate('(__game.R.marks || []).length') >= 1)
+    check('상단에 상대 닉네임: ' + h2.text_content('#gNet') + ' / ' + g2.text_content('#gNet'), '·' in g2.text_content('#gNet') and '테스트방장' in g2.text_content('#gNet'))
     b.close()
 print('페이지 오류:', errs or '없음')
 print('실패:', fails or '없음')
