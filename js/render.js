@@ -105,7 +105,7 @@
       for (let k = 0; k < 2; k++) {
         const sx = px + k * 16;
         if (this.theme === 'pixel') {
-          x.fillStyle = th.spike; for (let s2 = 0; s2 < 5; s2++) x.fillRect(sx + 2 + s2 * 1.5 | 0, py + 12 + s2 * 4, 12 - s2 * 3, 4);
+          x.fillStyle = th.spike; for (let s2 = 0; s2 < 5; s2++) { const w = 2 + s2 * 3; x.fillRect(sx + 8 - Math.ceil(w / 2), py + 12 + s2 * 4, w, 4); }
           x.fillStyle = th.spikeHi; x.fillRect(sx + 7, py + 12, 2, 6);
         } else {
           x.fillStyle = th.spike; x.beginPath(); x.moveTo(sx + 1, py + T); x.lineTo(sx + 8, py + 10); x.lineTo(sx + 15, py + T); x.closePath(); x.fill();
