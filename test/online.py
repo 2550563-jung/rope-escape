@@ -1,0 +1,77 @@
+# 온라인 흐름 테스트 (가짜 연결 사용): python3 test/online.py
+import sys, pathlib, mimetypes
+from playwright.sync_api import sync_playwright
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+errs, fails = [], []
+
+def serve(route):
+    path = route.request.url.split('://game.test/', 1)[1].split('?')[0] or 'index.html'
+    if path.endswith('peerjs.min.js'): path = 'test/fakepeer.js'
+    f = ROOT / path
+    if not f.is_file(): return route.fulfill(status=404, body='')
+    route.fulfill(body=f.read_bytes(), content_type=mimetypes.guess_type(str(f))[0] or 'text/plain')
+
+def check(name, cond):
+    print(('✅ ' if cond else '❌ ') + name)
+    if not cond: fails.append(name)
+
+with sync_playwright() as p:
+    b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1000, 'height': 700})
+    ctx.route('http://game.test/**', serve)
+    host, guest = ctx.new_page(), ctx.new_page()
+    for pg in (host, guest):
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        pg.goto('http://game.test/index.html')
+    host.click('#host'); host.wait_for_selector('#codeBig:not(:empty)')
+    code = host.text_content('#codeBig'); check(f'방 만들기 → 코드 {code}', len(code) == 5)
+
+    guest.fill('#code', 'ZZZZZ'); guest.click('#join'); guest.wait_for_timeout(1500)
+    check('틀린 코드 → 안내 문구: ' + guest.text_content('#status'), '찾을 수 없' in guest.text_content('#status'))
+
+    guest.fill('#code', code.lower()); guest.click('#join'); guest.wait_for_timeout(800)
+    check('접속 후 방장은 방 고르기 화면', host.evaluate('__game.screen') == 'select')
+    check('친구는 대기 화면', guest.evaluate('__game.screen') == 'wait')
+
+    host.click('[data-lv="0"]'); guest.wait_for_timeout(600)
+    check('방장이 방을 고르면 친구도 게임 시작', guest.evaluate('__game.screen') == 'game')
+    x0 = host.evaluate('__game.s.players[1].x')
+    guest.keyboard.down('ArrowRight'); guest.wait_for_timeout(700); guest.keyboard.up('ArrowRight'); guest.wait_for_timeout(300)
+    x1 = host.evaluate('__game.s.players[1].x'); gx = guest.evaluate('__game.s.players[1].x')
+    check(f'친구 조작이 방장 게임에 반영 (2P x {x0:.0f} → {x1:.0f})', x1 > x0 + 30)
+    check(f'친구 화면 위치도 맞음 (방장 {x1:.0f} / 친구 {gx:.0f})', abs(x1 - gx) < 4)
+
+    host.keyboard.down('KeyD'); host.wait_for_timeout(400); host.keyboard.up('KeyD'); host.wait_for_timeout(300)
+    check('방장 조작이 친구 화면에 반영', abs(host.evaluate('__game.s.players[0].x') - guest.evaluate('__game.s.players[0].x')) < 4)
+
+    guest.evaluate('__fakeDrop()'); host.wait_for_timeout(400)
+    check('갑자기 끊기면 방장에게 알림: ' + (host.text_content('#notice') or ''), host.is_visible('#notice'))
+    t0 = host.evaluate('__game.s.time'); host.wait_for_timeout(500)
+    check('끊긴 동안 방장 게임 일시정지', host.evaluate('__game.s.time') == t0)
+    check('친구는 자동 재접속 시도: ' + (guest.text_content('#notice') or ''), '다시 연결' in (guest.text_content('#notice') or ''))
+    guest.wait_for_timeout(3500)
+    check('재접속 성공 → 알림 사라짐', not host.is_visible('#notice') and not guest.is_visible('#notice'))
+    check('재접속 후 같은 게임 이어서', guest.evaluate('__game.screen') == 'game' and host.evaluate('__game.s.time') > t0)
+
+    host.evaluate('() => { const s = __game.s; s.hasKey = true; s.players.forEach(p => { p.x = s.door.x*32+5; p.y = s.door.y*32+4; }); }')
+    guest.wait_for_timeout(2200)
+    check('클리어 화면 둘 다 표시', host.locator('.res').count() == 1 and guest.locator('.res').count() == 1)
+    host.click('[data-a=next]'); guest.wait_for_timeout(600)
+    check('방장이 다음 방 → 친구도 2번 방: ' + guest.text_content('#gTitle'), guest.text_content('#gTitle').startswith('2.'))
+
+    guest.click('#gBack'); host.wait_for_timeout(600)
+    check('친구가 나가면 방장에게 알림', host.is_visible('#notice'))
+    check('친구는 메뉴로', guest.evaluate('__game.screen') == 'menu')
+    guest.fill('#code', code); guest.click('#join'); guest.wait_for_timeout(900)
+    check('같은 코드로 다시 들어오기', guest.evaluate('__game.screen') == 'game' and not host.is_visible('#notice'))
+
+    third = ctx.new_page(); third.goto('http://game.test/index.html')
+    third.fill('#code', code); third.click('#join'); third.wait_for_timeout(1200)
+    check('세 번째 사람은 거절: ' + third.text_content('#status'), '꽉' in third.text_content('#status'))
+    check('거절해도 기존 둘은 유지', not host.is_visible('#notice') and guest.evaluate('__game.screen') == 'game')
+
+    host.click('#gBack'); host.click('#selBack'); guest.wait_for_timeout(600)
+    check('방장이 나가면 친구에게 안내: ' + guest.text_content('#status'), '닫았' in guest.text_content('#status'))
+    b.close()
+print('페이지 오류:', errs or '없음')
+print('실패:', fails or '없음')
+sys.exit(1 if fails or errs else 0)
