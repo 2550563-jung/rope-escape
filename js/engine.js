@@ -2,7 +2,7 @@
 (function (g) {
   'use strict';
   const T = 32, PW = 22, PH = 28, GRAV = 0.6, JUMP = 12, SPEED = 3.6, MAXFALL = 11,
-    ROPE = 160, ROPE_MIN = 44, REEL = 2.2, SPRING = 16.5, COYOTE = 6, BUFFER = 7,
+    ROPE = 160, ROPE_MIN = 16, REEL = 2.2, SPRING = 16.5, COYOTE = 6, BUFFER = 7,
     CRUMBLE = 48, REGROW = 210, LASER = 180, LASER_ON = 100, DEATH = 50;
 
   const moverPos = (m, t) => { const o = (1 - Math.cos(2 * Math.PI * t / m.period)) / 2; return [(m.x + m.dx * o) * T, (m.y + m.dy * o) * T]; };
@@ -106,7 +106,7 @@
 
   function rope(s) {
     const [a, b] = s.players;
-    if ((a.hold && !b.ground) || (b.hold && !a.ground)) s.rope = Math.max(ROPE_MIN, s.rope - REEL);
+    if (a.hold !== b.hold) s.rope = Math.max(ROPE_MIN, s.rope - REEL);
     else if (!a.hold && !b.hold) s.rope = Math.min(ROPE, s.rope + 4);
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
     if (d <= s.rope || d < 1e-6) return;
@@ -119,8 +119,16 @@
     const pull = (p, w, sx, sy) => {
       if (!w) return;
       const k = Math.min(ex * w, 8), keep = p.ground;
+      const x0 = p.x;
       move(s, p, sx * k, sy * k);
       p.ground = sy < 0 && k * -sy > 0.05 ? false : p.ground || keep;
+      // 줄에 끌려 벽 모서리 바로 아래에 걸리면 모서리 위로 올려줌
+      if (Math.abs(sx) > 0.2 && Math.abs(p.x - x0) < Math.abs(sx * k) * 0.5) {
+        const col = sx > 0 ? Math.floor((p.x + PW + 0.5) / T) : Math.floor((p.x - 0.5) / T), row = Math.floor((p.y + PH - 0.5) / T);
+        if (solidAt(s, col, row) && !solidAt(s, col, row - 1) && p.y + PH - row * T <= 16 && !blocked(s, p.x, row * T - PH)) {
+          p.y = row * T - PH; p.vy = 0; move(s, p, sx * 3, 0); p.ground = true;
+        }
+      }
       const away = -(p.vx * sx + p.vy * sy);
       if (away > 0) { p.vx += sx * away; p.vy += sy * away; }
     };
