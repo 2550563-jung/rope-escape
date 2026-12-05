@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const VERSION = 2, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
+  const VERSION = 3, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
   const CONN_OPTS = { reliable: true, serialization: 'json' };
   const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] };
   const $ = id => document.getElementById(id);
