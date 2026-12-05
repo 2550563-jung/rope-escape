@@ -58,7 +58,7 @@ with sync_playwright() as p:
     host.click('[data-a=next]'); guest.wait_for_timeout(600)
     check('방장이 다음 방 → 친구도 2번 방: ' + guest.text_content('#gTitle'), guest.text_content('#gTitle').startswith('2.'))
 
-    guest.click('#gBack'); host.wait_for_timeout(600)
+    guest.click('#gBack'); guest.click('[data-a=select]'); host.wait_for_timeout(600)
     check('친구가 나가면 방장에게 알림', host.is_visible('#notice'))
     check('친구는 메뉴로', guest.evaluate('__game.screen') == 'menu')
     guest.fill('#code', code); guest.click('#join'); guest.wait_for_timeout(900)
@@ -69,8 +69,9 @@ with sync_playwright() as p:
     check('세 번째 사람은 거절: ' + third.text_content('#status'), '꽉' in third.text_content('#status'))
     check('거절해도 기존 둘은 유지', not host.is_visible('#notice') and guest.evaluate('__game.screen') == 'game')
 
-    host.click('#gBack'); host.click('#selBack'); guest.wait_for_timeout(600)
+    host.click('#gBack'); host.click('[data-a=select]'); host.click('#selBack'); guest.wait_for_timeout(600)
     check('방장이 나가면 친구에게 안내: ' + guest.text_content('#status'), '닫았' in guest.text_content('#status'))
+    host.click('#gBack') if False else None
     b.close()
 print('페이지 오류:', errs or '없음')
 print('실패:', fails or '없음')

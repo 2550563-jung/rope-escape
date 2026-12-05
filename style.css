@@ -17,7 +17,7 @@ input{background:var(--panel2);min-width:0;text-transform:uppercase;text-align:c
 #status{min-height:1.2em;margin:0;font-size:14px;color:var(--mut)}#status.bad{color:#ff8a8a}
 .help{text-align:left}.help summary{cursor:pointer;font-weight:700}.help table{width:100%;border-collapse:collapse;text-align:center}.help td,.help th{padding:6px;border-bottom:1px solid #332d55}.help p{color:var(--mut);font-size:14px;margin:4px 0}
 .head{display:flex;align-items:center;gap:10px}.head h2{flex:1;text-align:left}.head button{flex:0;padding:10px 14px}#selStars{color:var(--gold);font-weight:700}
-#levels{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px}
+#levels{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}
 .tier{grid-column:1/-1;margin:10px 0 0;text-align:left;font-size:15px}
 .t-쉬움{color:#7bd88f}.t-보통{color:#7aa7ff}.t-어려움{color:#ffb347}.t-극악{color:#ff5d73}
 .lv{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;background:var(--panel2)}
@@ -61,3 +61,14 @@ canvas{display:block;border-radius:10px;touch-action:none;max-width:100%}
 #stage.side #touch em{grid-column:1/-1;text-align:center}
 #stage.side #touch button,#stage.side #touch.two button{width:54px;height:58px;font-size:14px}
 #stage.portrait::after{content:"📱 가로로 돌리면 화면이 커져요";display:block;color:var(--mut);font-size:13px;text-align:center}
+
+.modal{position:fixed;inset:0;background:rgba(5,4,12,.7);z-index:20;display:flex;align-items:center;justify-content:center;padding:12px}
+.modal .card{width:min(440px,100%);max-height:94vh;overflow:auto;text-align:left}
+.modal h3{margin:6px 0 0;font-size:15px}
+.vol{display:flex;gap:10px;align-items:center}.vol input{flex:1;padding:0}
+.swrow{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:4px 0}.swrow span{width:58px;font-size:13px;color:var(--mut)}
+.sw{width:26px;height:26px;padding:0;border-radius:50%;border:2px solid transparent}.sw.on{border-color:#fff;box-shadow:0 0 0 2px var(--acc)}
+#keytable{width:100%;border-collapse:collapse;text-align:center}#keytable td,#keytable th{padding:4px}
+.key{padding:7px 4px;width:100%;background:var(--panel2);font-size:14px}.key.wait{background:#7a5a1c;animation:pulse 1s infinite}
+.res.pause{gap:8px;min-width:240px}
+.lv small.tm{color:var(--gold)}.lv small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

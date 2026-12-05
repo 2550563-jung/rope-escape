@@ -5,10 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14121f">
 <title>줄줄이 방탈출</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div id="notice" hidden></div>
+<div id="settings" class="modal" hidden><div class="card">
+  <div class="head"><h2>⚙ 설정</h2><button id="setClose" class="ghost">닫기</button></div>
+  <label class="vol">효과음 <input type="range" id="volSfx" min="0" max="100"><b id="volSfxVal"></b></label>
+  <h3>캐릭터 색</h3><div id="colors"></div>
+  <h3>키 설정</h3><table id="keytable"></table>
+  <button id="keyReset" class="ghost">키 기본값으로</button>
+</div></div>
 
 <section id="menu" class="screen">
   <div class="logo"><h1>줄줄이 방탈출</h1><p class="sub">줄에 묶인 채로 함께 탈출하는 점프맵 · 100개의 방</p></div>
@@ -25,7 +32,7 @@
   <div class="card">
     <h2>🎨 그래픽</h2>
     <div id="themes" class="row"></div>
-    <button id="soundBtn" class="ghost"></button>
+    <div class="row"><button id="soundBtn" class="ghost"></button><button id="setBtn" class="ghost">⚙ 설정</button></div>
   </div>
   <details class="card help">
     <summary>조작법</summary>
@@ -34,7 +41,7 @@
       <tr><td>1P</td><td>A · D</td><td>W</td><td>S</td></tr>
       <tr><td>2P</td><td>← · →</td><td>↑</td><td>↓</td></tr>
     </table>
-    <p>혼자·온라인: 둘 다 사용 가능 (스페이스도 점프) · 게임패드 지원<br>R 다시 · Esc 목록 · M 소리</p>
+    <p>혼자·온라인: 둘 다 사용 가능 (스페이스도 점프) · 게임패드 지원 · 키는 ⚙ 설정에서 바꿀 수 있어요<br>Esc 일시정지 · R 처음부터 · H 힌트 · M 소리 · Q 핑(온라인, 화면 클릭도 가능)</p>
     <p>버티기: 끌려가지 않고, 공중에 매달린 친구 쪽 줄을 감아올려요.<br>점프를 짧게 누르면 낮게 뛰어요.</p>
   </details>
 </section>
@@ -56,11 +63,12 @@
 
 <section id="game" hidden>
   <div id="bar">
-    <button id="gBack" title="목록 (Esc)">☰</button>
+    <button id="gBack" title="일시정지 (Esc)">⏸</button>
     <span id="gTitle" class="t"></span>
     <span id="gClock" class="m"></span>
     <span id="gDeaths" class="m"></span>
     <span id="gNet" class="m"></span>
+    <button id="gHint" title="힌트 (H)">💡</button>
     <button id="gRetry" title="다시 (R)">↺</button>
     <button id="gTheme" title="그래픽 바꾸기">🎨</button>
     <button id="gMute" title="소리 (M)"></button>
@@ -74,12 +82,12 @@
   </div>
 </section>
 
-<script src="js/vendor/peerjs.min.js?v=4"></script>
-<script src="js/levels.js?v=4"></script>
-<script src="js/levels-gen.js?v=4"></script>
-<script src="js/engine.js?v=4"></script>
-<script src="js/render.js?v=4"></script>
-<script src="js/audio.js?v=4"></script>
-<script src="js/main.js?v=4"></script>
+<script src="js/vendor/peerjs.min.js?v=5"></script>
+<script src="js/levels.js?v=5"></script>
+<script src="js/levels-gen.js?v=5"></script>
+<script src="js/engine.js?v=5"></script>
+<script src="js/render.js?v=5"></script>
+<script src="js/audio.js?v=5"></script>
+<script src="js/main.js?v=5"></script>
 </body>
 </html>

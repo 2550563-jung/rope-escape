@@ -101,8 +101,8 @@ function build(coop) {
   while (pickN.length < need && found.length > pickN.length) pickN.push(found[found.length - 1 - (need - pickN.length)]);
   return pickN.map((lv, i) => {
     const n = hand.length + i + 1, tier = TIERS.find(t => (i + 1) / need <= t[1])[0];
-    const hint = lv.used.map(u => HINTS[u]).filter(Boolean).slice(0, 2).join(' · ') || '열쇠를 줍고 문으로!';
-    return { name: `${tier} ${n}`, tier, hint, par: Math.ceil(lv.ticks / 60 * 2 + 5), rows: lv.rows, movers: lv.movers, laserShift: lv.laserShift };
+    const { name, hint } = require('./naming.js').nameLevel(lv, i * 7 + (coop ? 3 : 0));
+    return { name, tier, hint, par: Math.ceil(lv.ticks / 60 * 2 + 5), rows: lv.rows, movers: lv.movers, laserShift: lv.laserShift };
   });
 }
 

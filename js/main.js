@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const VERSION = 3, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
+  const VERSION = 4, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
   const CONN_OPTS = { reliable: true, serialization: 'json' };
   const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] };
   const $ = id => document.getElementById(id);
@@ -20,7 +20,15 @@
   progress.solo = progress.solo || {}; progress.coop = progress.coop || {};
   let isTouch = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 
-  let mode = null, screen = 'menu', index = 0, level = null, s = null, resultShown = false, wonTick = 0, tick = 0;
+  let mode = null, screen = 'menu', index = 0, level = null, s = null, resultShown = false, wonTick = 0, tick = 0, paused = false;
+  let colors = store.get('colors', [null, null]); if (!Array.isArray(colors)) colors = [null, null];
+  let remoteColor = null;
+  const myIdx = () => (mode === 'guest' ? 1 : 0);
+  function applyColors() {
+    if (mode === 'host') R.setColors([colors[0], remoteColor && remoteColor !== colors[0] ? remoteColor : colors[1]]);
+    else if (mode === 'guest') R.setColors([remoteColor, colors[0] && colors[0] !== remoteColor ? colors[0] : colors[1]]);
+    else R.setColors([colors[0], colors[1]]);
+  }
   const listName = () => (mode === 'solo' ? 'solo' : 'coop');
   const list = () => LEVELS[listName()];
 
@@ -58,7 +66,7 @@
       if (tier !== lastTier) { html += `<h3 class="tier t-${esc(tier)}">${esc(tier)}</h3>`; lastTier = tier; }
       const unlocked = i === 0 || !!prog[i - 1] || !!rec;
       const st = rec ? rec.stars : 0;
-      html += `<button class="lv" data-lv="${i}" ${unlocked ? '' : 'disabled'}><b>${i + 1}</b><i>${unlocked ? '★'.repeat(st) + '☆'.repeat(3 - st) : '🔒'}</i><small>${rec ? fmt(rec.time) : esc(lv.tier ? '' : lv.name)}</small></button>`;
+      html += `<button class="lv" data-lv="${i}" ${unlocked ? '' : 'disabled'}><b>${i + 1}</b><i>${unlocked ? '★'.repeat(st) + '☆'.repeat(3 - st) : '🔒'}</i><small>${esc(lv.name)}</small><small class="tm">${rec ? fmt(rec.time) : ''}</small></button>`;
     });
     box.innerHTML = html;
     $('selStars').textContent = `★ ${total} / ${list().length * 3}`;
@@ -78,7 +86,7 @@
   function startLevel(i) {
     if (!list()[i]) return openSelect();
     index = i; level = list()[i]; s = Engine.load(level); R.setLevel(s);
-    resultShown = false; wonTick = 0; overlay(null); showScreen('game');
+    resultShown = false; wonTick = 0; paused = false; overlay(null); showScreen('game'); applyColors();
     buildTouch(); showHint(); Sfx.ensure(); Sfx.play('click');
     if (mode === 'host') sendSnap();
   }
@@ -89,7 +97,7 @@
   function retry() {
     if (!s || screen !== 'game') return;
     if (mode === 'guest') return send({ t: 'retry' });
-    s = Engine.load(level); R.reset(); resultShown = false; wonTick = 0; overlay(null); showHint();
+    s = Engine.load(level); R.reset(); resultShown = false; wonTick = 0; paused = false; overlay(null); showHint();
     if (mode === 'host') sendSnap();
   }
   function record(st) {
@@ -112,10 +120,23 @@
   $('overlay').addEventListener('click', e => {
     const b = e.target.closest('[data-a]'); if (!b) return;
     Sfx.play('click');
-    if (b.dataset.a === 'retry') retry();
+    if (b.dataset.a === 'resume') setPause(false);
+    else if (b.dataset.a === 'hint') { setPause(false); showHint(); }
+    else if (b.dataset.a === 'settings') openSettings();
+    else if (b.dataset.a === 'retry') retry();
     else if (b.dataset.a === 'select') backFromGame();
     else if (b.dataset.a === 'next') startLevel(index + 1);
   });
+  function setPause(v) {
+    if (screen !== 'game' || resultShown) return;
+    paused = v; Sfx.play('pause');
+    if (!v) return overlay(null);
+    const online = mode === 'host' || mode === 'guest';
+    overlay(`<div class="res pause"><h2>일시정지</h2>${online ? '<p class="mut">온라인에서는 게임이 멈추지 않아요</p>' : ''}
+      <button data-a="resume">▶ 계속 (Esc)</button><button data-a="retry" class="ghost">↺ 처음부터 (R)</button>
+      <button data-a="hint" class="ghost">💡 힌트 보기 (H)</button><button data-a="settings" class="ghost">⚙ 설정</button>
+      <button data-a="select" class="ghost">${mode === 'guest' ? '나가기' : '☰ 방 목록'}</button></div>`);
+  }
   function backFromGame() {
     if (mode === 'guest') return leave();
     openSelect();
@@ -126,6 +147,8 @@
   const P1 = { left: 'KeyA', right: 'KeyD', jump: 'KeyW', hold: 'KeyS' };
   const P2 = { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', hold: 'ArrowDown' };
   const KS = ['left', 'right', 'jump', 'hold'];
+  const DEF_KEYS = { p1: { ...P1 }, p2: { ...P2 } };
+  { const k = store.get('keys', null); if (k && k.p1 && k.p2) { Object.assign(P1, k.p1); Object.assign(P2, k.p2); } }
   const read = map => ({ left: !!keys[map.left], right: !!keys[map.right], jump: !!keys[map.jump], hold: !!keys[map.hold] });
   const or = (...xs) => Object.fromEntries(KS.map(k => [k, xs.some(x => x && x[k])]));
   const tCount = [{}, {}];
@@ -143,13 +166,17 @@
   const unpack = n => ({ left: !!(n & 1), right: !!(n & 2), jump: !!(n & 4), hold: !!(n & 8) });
 
   addEventListener('keydown', e => {
-    if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') joinRoom(); return; }
+    if (binding) { e.preventDefault(); finishBind(e.code); return; }
+    if (e.target.tagName === 'INPUT') { if (e.key === 'Enter' && e.target.id === 'code') joinRoom(); return; }
+    if (!$('settings').hidden) { if (e.code === 'Escape') closeSettings(); return; }
     keys[e.code] = true;
     if (screen === 'game' && (e.code.startsWith('Arrow') || e.code === 'Space')) e.preventDefault();
     if (e.repeat) return;
     if (screen === 'game') {
       if (e.code === 'KeyR') retry();
-      if (e.code === 'Escape') backFromGame();
+      if (e.code === 'Escape' || e.code === 'KeyP') { if (resultShown) backFromGame(); else setPause(!paused); }
+      if (e.code === 'KeyH') showHint();
+      if (e.code === 'KeyQ' && s && s.players[myIdx()]) { const p = s.players[myIdx()]; placeMark(p.x + 11, p.y - 10); }
       if (e.code === 'KeyM') toggleSound();
       if (e.code === 'Enter' && resultShown && mode !== 'guest') startLevel(index + 1 < list().length ? index + 1 : index);
     } else if (screen === 'select' && e.code === 'Escape') leave();
@@ -209,7 +236,8 @@
   function toggleSound() { Sfx.toggle(); renderThemes(); }
   $('soundBtn').onclick = toggleSound; $('gMute').onclick = toggleSound;
   $('gTheme').onclick = () => { const ks = Object.keys(Renderer.themes); setTheme(ks[(ks.indexOf(theme) + 1) % ks.length]); };
-  $('gBack').onclick = backFromGame; $('gRetry').onclick = retry;
+  $('gBack').onclick = () => (resultShown ? backFromGame() : setPause(!paused)); $('gRetry').onclick = retry; $('gHint').onclick = showHint;
+  $('setBtn').onclick = openSettings; $('setClose').onclick = closeSettings;
   $('selBack').onclick = () => leave();
   $('levels').addEventListener('click', e => { const b = e.target.closest('[data-lv]'); if (b && !b.disabled) startLevel(+b.dataset.lv); });
   $('waitLeave').onclick = () => leave();
@@ -289,7 +317,7 @@
     c.on('error', () => { if (conn === c) lostConn(); });
   }
   function onConnected() {
-    notice(null); clearTimeout(reconnectTimer);
+    notice(null); clearTimeout(reconnectTimer); send({ t: 'col', c: colors[0] });
     if (mode === 'host') {
       if (screen === 'wait') openSelect();
       else if (screen === 'select') send({ t: 'sel' });
@@ -332,6 +360,8 @@
       case 'bye': if (mode === 'guest') leave('방장이 방을 닫았어요'); else lostConn(); break;
       case 'i': if (mode === 'host') remote = unpack(d.k | 0); break;
       case 'retry': if (mode === 'host') retry(); break;
+      case 'col': remoteColor = typeof d.c === 'string' && /^#[0-9a-f]{6}$/i.test(d.c) ? d.c : null; applyColors(); break;
+      case 'mark': if (isFinite(d.x) && isFinite(d.y)) { R.mark(+d.x, +d.y, 1 - myIdx()); Sfx.play('ping'); } break;
       case 'sel': if (mode === 'guest') { s = null; overlay(null); showWait('방장이 방을 고르는 중...'); } break;
       case 's': if (mode === 'guest') onSnap(d); break;
     }
@@ -340,7 +370,7 @@
     const lv = LEVELS.coop[d.i];
     if (!lv || !d.st) return;
     if (!s || d.i !== index || screen !== 'game') {
-      index = d.i; level = lv; s = Engine.load(level); R.setLevel(s); snaps = [];
+      index = d.i; level = lv; s = Engine.load(level); R.setLevel(s); snaps = []; applyColors();
       resultShown = false; overlay(null); showScreen('game'); buildTouch(); showHint();
     }
     snaps.push({ at: performance.now(), st: d.st }); if (snaps.length > 8) snaps.shift();
@@ -368,7 +398,7 @@
     const p = peer, c = conn; conn = null; peer = null;
     if (c && c.open) try { c.send({ t: 'bye' }); } catch (e) {}
     setTimeout(() => { try { c && c.close(); } catch (e) {} try { p && p.destroy(); } catch (e) {} }, 200);
-    mode = null; s = null; level = null; resultShown = false; snaps = []; remote = {}; pending = [];
+    mode = null; s = null; level = null; resultShown = false; paused = false; remoteColor = null; snaps = []; remote = {}; pending = [];
     everConnected = false; hostOpen = false; reconnectTries = 0; pingMs = 0;
     notice(null); overlay(null); showScreen('menu'); status(msg || '', !!msg);
   }
@@ -381,14 +411,60 @@
     if (Date.now() - lastRecv > 7000) lostConn();
   }, 1000);
 
+  // ── 설정: 소리 크기, 캐릭터 색, 키 ──
+  const SWATCH = ['#4aa3ff', '#ff8fc8', '#7bd88f', '#ffd166', '#ff6b6b', '#c792ea', '#4ecdc4', '#ff9f43', '#f5f5f5', '#8d99ae'];
+  const KEYNAME = c => ({ ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: '스페이스', ShiftLeft: '왼Shift', ShiftRight: '오른Shift', ControlLeft: '왼Ctrl', ControlRight: '오른Ctrl', Enter: 'Enter' }[c] || c.replace(/^Key|^Digit|^Numpad/, ''));
+  const ACT = { left: '왼쪽', right: '오른쪽', jump: '점프', hold: '버티기' };
+  let binding = null, settingsFromPause = false;
+  function renderSettings() {
+    $('volSfx').value = Math.round(Sfx.volume * 100);
+    $('volSfxVal').textContent = Math.round(Sfx.volume * 100) + '%';
+    $('colors').innerHTML = [0, 1].map(i => `<div class="swrow"><span>${i ? '2P' : '1P (나)'}</span>${[null, ...SWATCH].map(c => `<button class="sw${(colors[i] || null) === c ? ' on' : ''}" data-ci="${i}" data-c="${c || ''}" style="background:${c || 'linear-gradient(135deg,#4aa3ff 50%,#ff8fc8 50%)'}" title="${c ? c : '테마 기본'}"></button>`).join('')}</div>`).join('');
+    $('keytable').innerHTML = '<tr><th></th><th>1P</th><th>2P</th></tr>' + KS.map(k => `<tr><td>${ACT[k]}</td>${['p1', 'p2'].map(p => { const m = p === 'p1' ? P1 : P2, on = binding && binding.p === p && binding.k === k; return `<td><button class="key${on ? ' wait' : ''}" data-bp="${p}" data-bk="${k}">${on ? '키를 누르세요' : esc(KEYNAME(m[k]))}</button></td>`; }).join('')}</tr>`).join('');
+  }
+  function openSettings() { settingsFromPause = screen === 'game'; $('settings').hidden = false; renderSettings(); }
+  function closeSettings() { binding = null; $('settings').hidden = true; if (settingsFromPause && paused) setPause(true); }
+  function finishBind(code) {
+    if (code !== 'Escape' && binding) {
+      const m = binding.p === 'p1' ? P1 : P2, old = m[binding.k];
+      // 같은 키가 다른 곳에 있으면 서로 바꿈
+      for (const [o, om] of [['p1', P1], ['p2', P2]]) for (const k of KS) if (om[k] === code && !(o === binding.p && k === binding.k)) om[k] = old;
+      m[binding.k] = code;
+      store.set('keys', { p1: P1, p2: P2 });
+    }
+    binding = null; renderSettings();
+  }
+  $('volSfx').oninput = e => { Sfx.setVolume(e.target.value / 100); $('volSfxVal').textContent = e.target.value + '%'; };
+  $('volSfx').onchange = () => { Sfx.ensure(); Sfx.play('jump'); };
+  $('colors').onclick = e => {
+    const b = e.target.closest('[data-ci]'); if (!b) return;
+    colors[+b.dataset.ci] = b.dataset.c || null; store.set('colors', colors); applyColors(); renderSettings();
+    if (+b.dataset.ci === 0) send({ t: 'col', c: colors[0] });
+  };
+  $('keytable').onclick = e => { const b = e.target.closest('[data-bp]'); if (b) { binding = { p: b.dataset.bp, k: b.dataset.bk }; renderSettings(); } };
+  $('keyReset').onclick = () => { Object.assign(P1, DEF_KEYS.p1); Object.assign(P2, DEF_KEYS.p2); store.set('keys', { p1: P1, p2: P2 }); binding = null; renderSettings(); };
+
+  // ── 핑: 화면을 누르거나 Q → 그 자리에 "!" 표시 (온라인이면 친구에게도) ──
+  function placeMark(x, y) {
+    if (!s) return;
+    R.mark(x, y, myIdx()); Sfx.play('ping');
+    send({ t: 'mark', x: Math.round(x), y: Math.round(y) });
+  }
+  cv.addEventListener('pointerdown', e => {
+    if (screen !== 'game' || !s || !(mode === 'host' || mode === 'guest')) return;
+    const r = cv.getBoundingClientRect();
+    placeMark((e.clientX - r.left) / r.width * 960, (e.clientY - r.top) / r.height * 544);
+  });
+
   // ── 게임 루프 ──
   function fx(e) { R.fx(e, s); Sfx.play(e[0]); }
   function update() {
     tick++;
     if (screen !== 'game' || !s) return;
+    if (paused && (mode === 'solo' || mode === 'local')) return;
     if (mode === 'guest') { if (tick % 2 === 0) send({ t: 'i', k: pack(myInput()) }); R.tick(s); return; }
-    const paused = mode === 'host' && !(conn && conn.open);
-    if (!paused && !resultShown && !s.won) {
+    const netPaused = mode === 'host' && !(conn && conn.open);
+    if (!netPaused && !resultShown && !s.won) {
       const inp = mode === 'local' ? [or(read(P1), touchState(0), pad(0)), or(read(P2), touchState(1), pad(1))]
         : mode === 'solo' ? [myInput()] : [myInput(), remote];
       Engine.step(s, inp);

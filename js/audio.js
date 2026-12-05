@@ -1,11 +1,11 @@
 // 효과음 (파일 없이 WebAudio로 직접 합성)
 (function (g) {
   'use strict';
-  let ac = null, master = null, on = true, lastLand = 0;
-  try { on = localStorage.getItem('jul.sound') !== '0'; } catch (e) {}
+  let ac = null, master = null, on = true, lastLand = 0, vol = 0.8;
+  try { on = localStorage.getItem('jul.sound') !== '0'; const v = parseFloat(localStorage.getItem('jul.vol')); if (v >= 0 && v <= 1) vol = v; } catch (e) {}
   function ensure() {
     try {
-      if (!ac) { const A = g.AudioContext || g.webkitAudioContext; if (!A) return; ac = new A(); master = ac.createGain(); master.gain.value = 0.3; master.connect(ac.destination); }
+      if (!ac) { const A = g.AudioContext || g.webkitAudioContext; if (!A) return; ac = new A(); master = ac.createGain(); master.gain.value = 0.38 * vol; master.connect(ac.destination); }
       if (ac.state === 'suspended') ac.resume();
     } catch (e) {}
   }
@@ -36,11 +36,14 @@
     break: () => noise(0.35, 0.45, 700),
     click: () => tone(880, 0.04, 'square', 1, 0.1),
     star: i => tone(660 + i * 220, 0.2, 'triangle', 1.2, 0.3),
+    ping: () => { tone(1046, 0.09, 'sine', 1, 0.3); tone(1568, 0.14, 'sine', 1, 0.25, 0.08); },
+    pause: () => tone(520, 0.08, 'triangle', 0.8, 0.2),
   };
   function play(name, arg) {
     if (!on || !ac || ac.state !== 'running' || !S[name]) return;
     if (name === 'land') { const n = ac.currentTime; if (n - lastLand < 0.08) return; lastLand = n; }
     try { S[name](arg); } catch (e) {}
   }
-  g.Sfx = { ensure, play, get on() { return on; }, toggle() { on = !on; try { localStorage.setItem('jul.sound', on ? '1' : '0'); } catch (e) {} if (on) ensure(); return on; } };
+  function setVolume(v) { vol = Math.max(0, Math.min(1, v)); try { localStorage.setItem('jul.vol', String(vol)); } catch (e) {} if (master) master.gain.value = 0.38 * vol; }
+  g.Sfx = { ensure, play, setVolume, get volume() { return vol; }, get ctx() { return ac; }, get on() { return on; }, toggle() { on = !on; try { localStorage.setItem('jul.sound', on ? '1' : '0'); } catch (e) {} if (on) ensure(); return on; } };
 })(window);

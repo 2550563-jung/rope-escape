@@ -26,7 +26,11 @@
     constructor(cv) { this.cv = cv; this.ctx = cv.getContext('2d'); this.k = 1; this.theme = 'pixel'; this.reset(); }
     static get themes() { return THEMES; }
     get th() { return THEMES[this.theme]; }
-    reset() { this.parts = []; this.anim = []; this.springT = {}; this.shake = 0; this.flash = 0; this.frame = 0; }
+    pc(i) { return (this.colors && this.colors[i]) || this.th.p[i] || '#ffffff'; }
+    plo(i) { return this.colors && this.colors[i] ? shade(this.colors[i], -0.4) : this.th.pLo[i] || '#333333'; }
+    setColors(c) { this.colors = c; }
+    mark(x, y, i) { this.marks = (this.marks || []).filter(m => this.frame - m.t < 150).slice(-5); this.marks.push({ x, y, i, t: this.frame }); }
+    reset() { this.marks = []; this.parts = []; this.anim = []; this.springT = {}; this.shake = 0; this.flash = 0; this.frame = 0; }
     setTheme(t) { this.theme = THEMES[t] ? t : 'pixel'; this.cache = null; }
     setLevel() { this.cache = null; this.reset(); }
     resize(cssW, cssH, dpr) {
@@ -140,12 +144,12 @@
       if (this.parts.length > 600) this.parts.splice(0, this.parts.length - 600);
     }
     fx(e, s) {
-      const [type, x, y, i] = e, th = this.th, pc = i >= 0 ? th.p[i] : '#ffffff', dust = this.theme === 'flat' ? '#ffffff' : '#d8d0f0';
+      const [type, x, y, i] = e, th = this.th, pc = i >= 0 ? this.pc(i) : '#ffffff', dust = this.theme === 'flat' ? '#ffffff' : '#d8d0f0';
       if (type === 'jump') this.burst(x, y, 6, [dust], { spd: 1.5, up: 0.4, g: 0.04, life: 16, size: 3 });
       else if (type === 'land') this.burst(x, y - 2, 9, [dust], { spd: 2, up: 0.6, g: 0.06, life: 18, size: 3 });
       else if (type === 'spring') { this.springT[Math.floor(x / T) + ',' + Math.floor((y - 1) / T)] = this.frame; this.burst(x, y - 10, 14, ['#ffffff', pc, '#ffe08a'], { spd: 3.5, up: 1, life: 26 }); }
       else if (type === 'key') { this.burst(x, y, 30, ['#ffd166', '#fff3b0', '#ffffff'], { spd: 4.5, g: 0.04, life: 42 }); this.flash = 0.3; }
-      else if (type === 'die') { s.players.forEach((p, j) => this.burst(p.x + 11, p.y + 14, 28, [th.p[j], th.pLo[j], '#ffffff'], { spd: 5, g: 0.25, life: 46, size: 4 })); this.shake = 13; }
+      else if (type === 'die') { s.players.forEach((p, j) => this.burst(p.x + 11, p.y + 14, 28, [this.pc(j), this.plo(j), '#ffffff'], { spd: 5, g: 0.25, life: 46, size: 4 })); this.shake = 13; }
       else if (type === 'win') { for (let k = 0; k < 90; k++) this.parts.push({ x: Math.random() * VW, y: -10 - Math.random() * 120, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 2, g: 0.03, life: 160, max: 160, c: ['#ffd166', '#4ecdc4', '#ff8fc8', '#7aa7ff', '#ffffff'][k % 5], s: 5 }); this.burst(x, y, 24, ['#ffd166', '#ffffff'], { spd: 5, life: 40 }); }
       else if (type === 'crack') this.burst(x, y, 6, [th.crumble, th.crumbleLo], { spd: 1.2, g: 0.2, life: 20, size: 3 });
       else if (type === 'break') { this.burst(x, y, 14, [th.crumble, th.crumbleLo], { spd: 2.5, g: 0.35, life: 40, size: 5 }); this.shake = Math.max(this.shake, 3); }
@@ -276,6 +280,16 @@
       }
       x.globalAlpha = 1;
       if (th.dark) this.darkness(s, ox, oy);
+      x.setTransform(k, 0, 0, k, ox * k, oy * k);
+      for (const m of this.marks || []) {
+        const age = fr - m.t; if (age > 150) continue;
+        const a = Math.min(1, (150 - age) / 30), r = 14 + (age % 40) * 0.5, c = this.pc(m.i);
+        x.globalAlpha = a; x.strokeStyle = c; x.lineWidth = 3; x.beginPath(); x.arc(m.x, m.y, r, 0, 7); x.stroke();
+        x.globalAlpha = a * Math.max(0, 1 - (age % 40) / 40); x.beginPath(); x.arc(m.x, m.y, r + 10, 0, 7); x.stroke();
+        x.globalAlpha = a; x.fillStyle = c; x.beginPath(); x.arc(m.x, m.y - 30 - Math.abs(Math.sin(age / 8)) * 6, 11, 0, 7); x.fill();
+        x.fillStyle = '#ffffff'; x.font = 'bold 15px system-ui'; x.textAlign = 'center'; x.fillText('!', m.x, m.y - 25 - Math.abs(Math.sin(age / 8)) * 6);
+        x.lineWidth = 1; x.globalAlpha = 1;
+      }
       x.setTransform(k, 0, 0, k, 0, 0);
       if (th.dark) for (const [tx, ty] of this.torches || []) {
         const f = 0.8 + Math.random() * 0.3;
@@ -291,10 +305,10 @@
       if (dying) x.globalAlpha = Math.max(0, Math.min(1, (s.dying - 8) / 25));
       if (this.theme === 'flat' && p.ground) { x.fillStyle = 'rgba(20,40,80,.18)'; x.beginPath(); x.ellipse(cx, by + 1, 13, 3, 0, 0, 7); x.fill(); }
       const step = Math.sin(a.walk) * 2.5;
-      x.fillStyle = th.pLo[i];
+      x.fillStyle = this.plo(i);
       x.fillRect(cx - 8 + (step > 0 ? step : 0), by - 3, 6, 4); x.fillRect(cx + 2 - (step < 0 ? -step : 0), by - 3, 6, 4);
       rr(x, bx, top, w, h - 2, th.round); x.fill();
-      x.fillStyle = th.p[i]; rr(x, bx + 2, top + 2, w - 4, h - 7, Math.max(0, th.round - 2)); x.fill();
+      x.fillStyle = this.pc(i); rr(x, bx + 2, top + 2, w - 4, h - 7, Math.max(0, th.round - 2)); x.fill();
       x.fillStyle = 'rgba(255,255,255,.28)'; x.fillRect(bx + 4, top + 4, 3, h * 0.35);
       const ey = top + h * 0.3, ex = cx + f * 2;
       if (dying) {
@@ -309,13 +323,13 @@
         x.fillStyle = '#14121f'; x.fillRect(ex - 6 + (f > 0 ? 2 : 0), ey + ly + 1, 2, 4); x.fillRect(ex + 3 + (f > 0 ? 2 : 0), ey + ly + 1, 2, 4);
       }
       if (p.hold && !dying) {
-        x.fillStyle = th.pLo[i]; x.fillRect(bx - 4, by - 9, 5, 7); x.fillRect(bx + w - 1, by - 9, 5, 7);
+        x.fillStyle = this.plo(i); x.fillRect(bx - 4, by - 9, 5, 7); x.fillRect(bx + w - 1, by - 9, 5, 7);
         x.fillStyle = 'rgba(255,255,255,.8)'; x.fillRect(bx - 4, by - 2, 5, 2); x.fillRect(bx + w - 1, by - 2, 5, 2);
       }
       if (s.players.length > 1) {
         x.font = 'bold 11px system-ui'; x.textAlign = 'center';
         x.fillStyle = 'rgba(0,0,0,.45)'; x.fillText(i + 1 + 'P', cx + 1, top - 5);
-        x.fillStyle = th.p[i] === '#3a86ff' || this.theme !== 'flat' ? '#ffffff' : '#ffffff'; x.fillText(i + 1 + 'P', cx, top - 6);
+        x.fillStyle = this.pc(i) === '#3a86ff' || this.theme !== 'flat' ? '#ffffff' : '#ffffff'; x.fillText(i + 1 + 'P', cx, top - 6);
       }
       x.globalAlpha = 1;
     }

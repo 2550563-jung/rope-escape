@@ -22,7 +22,7 @@ with sync_playwright() as p:
         pg.keyboard.down('KeyW'); pg.wait_for_timeout(300); pg.keyboard.up('KeyW')
         pg.keyboard.up('KeyD'); pg.keyboard.up('ArrowRight'); pg.wait_for_timeout(400)
         pg.screenshot(path=f'/tmp/shot_{theme}.png')
-        pg.keyboard.press('Escape'); pg.keyboard.press('Escape'); pg.wait_for_timeout(100)
+        pg.keyboard.press('Escape'); pg.click('[data-a=select]'); pg.click('#selBack'); pg.wait_for_timeout(100)
     # 결과 화면: 열쇠를 가진 채 문 앞으로 순간이동
     pg.click('[data-mode=solo]'); pg.click('[data-lv="0"]'); pg.wait_for_timeout(200)
     pg.evaluate('() => { const s = __game.s; s.hasKey = true; const p = s.players[0]; p.x = s.door.x*32+5; p.y = s.door.y*32+4; }')
@@ -31,7 +31,7 @@ with sync_playwright() as p:
     ok = pg.locator('.res').count()
     pg.click('[data-a=next]'); pg.wait_for_timeout(200)
     title = pg.text_content('#gTitle')
-    pg.keyboard.press('Escape'); pg.wait_for_timeout(100)
+    pg.keyboard.press('Escape'); pg.click('[data-a=select]'); pg.wait_for_timeout(100)
     unlocked = pg.locator('.lv:not([disabled])').count()
     # 휴대폰 가로/세로
     for name, vp in [('land', {'width': 844, 'height': 390}), ('port', {'width': 390, 'height': 844})]:
