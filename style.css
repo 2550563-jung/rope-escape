@@ -1,0 +1,14 @@
+*{box-sizing:border-box}
+body{margin:0;background:#14121f;color:#eee;font-family:system-ui,sans-serif;text-align:center;touch-action:manipulation}
+[hidden]{display:none!important}
+#menu{max-width:340px;margin:0 auto;padding:24px 16px;display:flex;flex-direction:column;gap:10px}
+button,input{font:inherit;padding:12px;border-radius:10px;border:0;background:#4b3f8f;color:#fff}
+input{background:#2a2640;width:100%;min-width:0;text-transform:uppercase;text-align:center}
+.row{display:flex;gap:8px}.row button{white-space:nowrap}
+.help{color:#aaa;font-size:14px}
+#bar{display:flex;gap:8px;align-items:center;justify-content:center;padding:6px}#bar button{padding:6px 12px}
+canvas{width:min(100vw,calc((100vh - 190px)*1.7647));max-width:100%;image-rendering:pixelated}
+#hint{margin:6px;font-size:14px;color:#cbc4ff}
+#touch{display:none;justify-content:space-between;padding:8px;user-select:none;-webkit-user-select:none}
+#touch button{min-width:72px;height:64px;margin:0 4px;touch-action:none}
+@media (pointer:coarse){#touch{display:flex}}
