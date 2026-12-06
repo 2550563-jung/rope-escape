@@ -839,6 +839,9 @@
     }
     requestAnimationFrame(frame);
   }
+  $('langBtn').textContent = I18N.lang === 'en' ? '🌐 한국어' : '🌐 English';
+  $('langBtn').onclick = () => I18N.setLang(I18N.lang === 'en' ? 'ko' : 'en');
+  I18N.start();
   renderThemes(); checkAch();
   requestAnimationFrame(frame);
   window.__game = { get R() { return R; }, get s() { return s; }, get mode() { return mode; }, get screen() { return screen; }, startLevel, setMode: m => { mode = m; } };

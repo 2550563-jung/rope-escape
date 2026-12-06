@@ -483,8 +483,8 @@
         x.fillStyle = '#c9ccd6'; x.fillRect(px, py - 30, 3, 30); x.fillStyle = '#6b6f7a'; x.fillRect(px - 3, py - 3, 9, 3);
         x.fillStyle = s.cpOn ? '#7bd88f' : '#8a8fa0'; x.beginPath(); x.moveTo(px + 3, py - 30); x.lineTo(px + 18, py - 25 + wave); x.lineTo(px + 3, py - 19); x.fill();
       }
-      if (s.ropeMax > g.Engine.ROPE && s.players.length > 1) { x.fillStyle = '#7bd88f'; x.font = 'bold 11px system-ui'; x.textAlign = 'center'; x.fillText('긴 줄', (s.players[0].x + s.players[1].x) / 2 + 11, Math.min(s.players[0].y, s.players[1].y) - 18); }
-      if (s.pieces && s.pieces.length && s.door) { const n = s.pieces.filter(k => k.got).length; x.fillStyle = th.text; x.font = 'bold 12px system-ui'; x.textAlign = 'center'; x.fillText(`조각 ${n}/${s.pieces.length}`, s.door.x * T + 16, s.door.y * T - 26); }
+      if (s.ropeMax > g.Engine.ROPE && s.players.length > 1) { x.fillStyle = '#7bd88f'; x.font = 'bold 11px system-ui'; x.textAlign = 'center'; x.fillText(window.I18N ? I18N.t('긴 줄') : '긴 줄', (s.players[0].x + s.players[1].x) / 2 + 11, Math.min(s.players[0].y, s.players[1].y) - 18); }
+      if (s.pieces && s.pieces.length && s.door) { const n = s.pieces.filter(k => k.got).length; x.fillStyle = th.text; x.font = 'bold 12px system-ui'; x.textAlign = 'center'; x.fillText(`${window.I18N ? I18N.t('조각') : '조각'} ${n}/${s.pieces.length}`, s.door.x * T + 16, s.door.y * T - 26); }
     }
     player(x, s, p, i, th) {
       if (p.dead) return;
