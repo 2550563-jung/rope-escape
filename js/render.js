@@ -187,6 +187,10 @@
       else if (type === 'crack') this.burst(x, y, 6, [th.crumble, th.crumbleLo], { spd: 1.2, g: 0.2, life: 20, size: 3 });
       else if (type === 'break') { this.burst(x, y, 14, [th.crumble, th.crumbleLo], { spd: 2.5, g: 0.35, life: 40, size: 5 }); this.shake = Math.max(this.shake, 3); }
       else if (type === 'lever') this.burst(x, y, 10, ['#ffd166', '#ffffff'], { spd: 2.5, life: 22 });
+      else if (type === 'boom') { this.burst(x, y, 60, ['#ff7b2e', '#ffd166', '#2a2a35', '#ffffff'], { spd: 7, g: 0.2, life: 50, size: 5 }); this.shake = 18; this.flash = 0.5; }
+      else if (type === 'pass') this.burst(x + 11, y, 12, ['#ffd166', '#ff7b2e'], { spd: 3, g: 0.05, life: 20 });
+      else if (type === 'coin') this.burst(x, y, 14, ['#ffd166', '#ffffff', this.pc(i)], { spd: 3, g: 0.05, life: 24 });
+      else if (type === 'pull') this.burst(x, y - 2, 3, ['#d8d0f0'], { spd: 1.2, up: 0.3, g: 0.05, life: 14 });
       else if (type === 'die1') { this.burst(x, y, 24, [this.pc(i), this.plo(i), '#ffffff'], { spd: 5, g: 0.25, life: 40, size: 4 }); this.shake = 6; }
       else if (type === 'flag') this.burst(x, y, 18, ['#7bd88f', '#ffffff'], { spd: 3, g: 0.05, life: 30 });
       else if (type === 'portal') { this.burst(x, y, 20, ['#ff9f43', '#4d8dff', '#ffffff'], { spd: 3, g: 0, life: 26 }); this.flash = 0.15; }
@@ -305,8 +309,9 @@
           x.fillStyle = '#ffd166'; x.fillRect(px + 12, py + 24, 8, 7); x.strokeStyle = '#ffd166'; x.lineWidth = 2; x.beginPath(); x.arc(px + 16, py + 24, 3, Math.PI, 0); x.stroke(); x.lineWidth = 1;
         }
       }
-      // 열쇠
-      if (s.key && !s.hasKey) {
+      // 열쇠 (경쟁 모드 온라인: 내가 주웠으면 내 화면에서만 사라짐)
+      const myKey = s.race && this.viewer >= 0 && s.players[this.viewer] && s.players[this.viewer].key;
+      if (s.key && !s.hasKey && !myKey) {
         const kx = s.key.x * T + 16, ky = s.key.y * T + 16 + Math.sin(fr / 14) * 3;
         const gl = x.createRadialGradient(kx, ky, 1, kx, ky, 24); gl.addColorStop(0, 'rgba(255,209,102,.55)'); gl.addColorStop(1, 'rgba(255,209,102,0)');
         x.fillStyle = gl; x.fillRect(kx - 24, ky - 24, 48, 48);
@@ -330,8 +335,31 @@
           x.lineWidth = 1;
         }
       }
+      // 파티: 동전, 줄다리기 깃발
+      for (const c of s.coins || []) {
+        const cx = c.x * T + 16, cy = c.y * T + 16 + Math.sin(fr / 10 + c.x) * 2, w = Math.abs(Math.cos(fr / 12 + c.y)) * 9 + 2;
+        const gl = x.createRadialGradient(cx, cy, 1, cx, cy, 18); gl.addColorStop(0, 'rgba(255,209,102,.6)'); gl.addColorStop(1, 'rgba(255,209,102,0)'); x.fillStyle = gl; x.fillRect(cx - 18, cy - 18, 36, 36);
+        x.fillStyle = '#ffd166'; x.strokeStyle = '#b8860b'; x.lineWidth = 2; x.beginPath(); x.ellipse(cx, cy, w, 10, 0, 0, 7); x.fill(); x.stroke(); x.lineWidth = 1;
+      }
+      if (s.mini === 'crown' && s.zone) {
+        const [zx, zy, zw, zh] = s.zone, a = 0.12 + Math.sin(fr / 15) * 0.05;
+        x.fillStyle = `rgba(255,209,102,${a})`; x.fillRect(zx * T, zy * T, zw * T, zh * T);
+        x.strokeStyle = '#ffd166'; x.setLineDash([6, 5]); x.lineWidth = 2; x.strokeRect(zx * T + 1, zy * T + 1, zw * T - 2, zh * T - 2); x.setLineDash([]); x.lineWidth = 1;
+        x.font = '22px system-ui'; x.textAlign = 'center'; x.fillText('👑', (zx + zw / 2) * T, zy * T - 6);
+      }
+      if (s.mini === 'tug') {
+        for (const [fx, i] of [[60, 0], [900, 1]]) { x.fillStyle = '#c9ccd6'; x.fillRect(fx, 380, 4, 100); x.fillStyle = this.pc(i); x.beginPath(); x.moveTo(fx + 4, 380); x.lineTo(fx + 40, 394); x.lineTo(fx + 4, 408); x.fill(); }
+        x.fillStyle = 'rgba(255,255,255,.25)'; x.fillRect(478, 420, 4, 60);
+      }
       // 캐릭터
       s.players.forEach((p, i) => this.player(x, s, p, i, th));
+      if (s.mini === 'bomb' && s.bomb >= 0 && s.players[s.bomb] && !s.won) { // 폭탄
+        const p = s.players[s.bomb], bx = p.x + 11, by = p.y - 22 + Math.sin(fr / 5) * 2, hot = s.left < 180 && (fr >> 2) % 2;
+        x.fillStyle = hot ? '#ff4d4d' : '#2a2a35'; x.beginPath(); x.arc(bx, by, 10, 0, 7); x.fill();
+        x.strokeStyle = '#c9a66b'; x.lineWidth = 2; x.beginPath(); x.moveTo(bx + 5, by - 8); x.quadraticCurveTo(bx + 10, by - 16, bx + 14, by - 14); x.stroke(); x.lineWidth = 1;
+        x.fillStyle = fr % 6 < 3 ? '#ffd166' : '#ff7b2e'; x.beginPath(); x.arc(bx + 14, by - 14, 3 + Math.random() * 2, 0, 7); x.fill();
+        x.fillStyle = 'rgba(255,255,255,.5)'; x.beginPath(); x.arc(bx - 3, by - 3, 3, 0, 7); x.fill();
+      }
       // 물은 캐릭터 위에 반투명하게
       for (const [i, j, top] of this.dyn ? this.dyn.water : []) {
         x.fillStyle = 'rgba(60,140,255,.38)'; x.fillRect(i * T, j * T + (top ? 6 : 0), T, top ? T - 6 : T);
@@ -359,6 +387,17 @@
         const f = 0.8 + Math.random() * 0.3;
         x.fillStyle = '#ff7b2e'; x.beginPath(); x.ellipse(tx, ty - 4, 5 * f, 9 * f, 0, 0, 7); x.fill();
         x.fillStyle = '#ffe08a'; x.beginPath(); x.ellipse(tx, ty - 2, 2.5 * f, 5 * f, 0, 0, 7); x.fill();
+      }
+      if (s.mini) { // 파티 점수판
+        x.save(); x.translate(0, 34); x.fillStyle = 'rgba(10,8,20,.7)'; rr(x, 330, 30, 300, 42, 12); x.fill();
+        x.font = 'bold 20px system-ui'; x.textAlign = 'center';
+        const secs = Math.ceil(Math.max(0, s.left) / 60);
+        if (s.mini === 'coins') { x.fillStyle = this.pc(0); x.fillText('● ' + s.score[0], 400, 58); x.fillStyle = '#fff'; x.fillText(secs + 's', 480, 58); x.fillStyle = this.pc(1); x.fillText(s.score[1] + ' ●', 560, 58); }
+        else if (s.mini === 'survive' || s.mini === 'climb') { x.fillStyle = '#fff'; x.fillText('⏳ ' + secs + 's', 480, 58); }
+        else if (s.mini === 'bomb') { x.fillStyle = '#fff'; x.fillText('💣 ' + (s.bomb >= 0 ? s.bomb + 1 + 'P' : ''), 480, 58); }
+        else if (s.mini === 'crown') { x.fillStyle = this.pc(0); x.fillText('👑 ' + (s.score[0] / 60).toFixed(1), 405, 58); x.fillStyle = '#fff'; x.fillText(secs + 's', 480, 58); x.fillStyle = this.pc(1); x.fillText((s.score[1] / 60).toFixed(1) + ' 👑', 555, 58); }
+        else { const t = (s.tug + 100) / 200; x.fillStyle = this.pc(0); x.fillRect(345, 40, 270 * (1 - t), 22); x.fillStyle = this.pc(1); x.fillRect(345 + 270 * (1 - t), 40, 270 * t, 22); x.fillStyle = '#fff'; x.fillRect(479, 36, 2, 30); }
+        x.restore();
       }
       if (this.flash > 0.02) { x.fillStyle = `rgba(255,255,255,${this.flash})`; x.fillRect(0, 0, VW, VH); }
       if (opt.paused) { x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(0, 0, VW, VH); }
@@ -497,6 +536,9 @@
       if (s.door) light(s.door.x * T + 16, s.door.y * T, g.Engine.doorReady(s) ? 90 : 45, 0.8);
       for (const L of this.laserCols || []) if (g.Engine.laserOn(s, L.x)) for (let yy = L.y0 * T; yy < (L.y1 + 1) * T; yy += 64) light(L.x * T + 16, yy + 32, 50, 0.7);
       for (const sp of s.springs) light(sp.x * T + 16, sp.y * T + 20, 30, 0.5);
+      for (const c of s.coins || []) light(c.x * T + 16, c.y * T + 16, 55, 0.85);
+      if (s.mini === 'tug') { light(80, 420, 90, 0.8); light(920, 420, 90, 0.8); }
+      if (s.mini === 'crown' && s.zone) light((s.zone[0] + s.zone[2] / 2) * T, (s.zone[1] + s.zone[3] / 2) * T, 130, 0.9);
       this.ctx.setTransform(1, 0, 0, 1, 0, 0); this.ctx.drawImage(this.dark, 0, 0);
     }
   }

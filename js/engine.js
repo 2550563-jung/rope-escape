@@ -53,7 +53,13 @@
       else if (c === 'C') { s.cmap[x + ',' + y] = s.crumbles.length; s.crumbles.push({ x, y, t: 0, gone: 0 }); }
     }));
     s.players = s.players.filter(Boolean);
-    s.race = !!opts.race; s.winner = -1;
+    // 파티 미니게임: coins(동전 모으기) / survive(끝까지 버티기) / tug(줄다리기)
+    s.mini = opts.mini || null; s.score = [0, 0]; s.coins = []; s.tug = 0; s.rng = 12345;
+    s.left = { coins: 1800, survive: 3600, tug: 1800, crown: 2700, climb: 3600 }[s.mini] || 0;
+    s.zone = level.zone || null; s.bomb = -1; s.passCd = 0;
+    if (s.mini === 'bomb') { s.rng = 777 + level.rows.join('').length; s.left = 1200 + Math.floor(rand(s) * 900); s.bomb = rand(s) < 0.5 ? 0 : 1; }
+    if (s.mini === 'coins') s.coinSpots = coinSpots(s);
+    s.race = !!opts.race || (!!s.mini && s.mini !== 'tug'); s.winner = -1;
     if (s.race && s.players.length === 1) s.players.push({ ...s.players[0], sx: s.players[0].sx + 2 });
     // 3~4인 협동: 2P 옆 빈자리에 3P, 4P를 세움
     const want = Math.max(1, Math.min(4, opts.players || s.players.length));
@@ -70,6 +76,29 @@
     placeMovers(s, 0);
     respawn(s);
     return s;
+  }
+  function coinSpots(s) {
+    const out = [];
+    for (let y = 2; y < s.H - 1; y++) for (let x = 1; x < s.W - 1; x++) {
+      if (tile(s, x, y) !== '.') continue;
+      for (let d = 1; d <= 3; d++) { const c = tile(s, x, y + d); if (c === '^') break; if (SOLID.has(c)) { out.push([x, y]); break; } if (c !== '.') break; }
+    }
+    return out;
+  }
+  const rand = s => { s.rng = (Math.imul(s.rng ^ (s.rng >>> 15), 2246822519) + 0x9e3779b9) >>> 0; return s.rng / 4294967296; };
+  function tugStep(s, inputs) {
+    s.time++;
+    s.players.forEach((p, i) => {
+      const k = inputs[i] || {}, edge = k.jump && !p.jumpHeld;
+      p.jumpHeld = !!k.jump;
+      if (edge) { s.tug += i === 0 ? -4 : 4; p.face = i === 0 ? -1 : 1; ev(s, 'pull', p.x + PW / 2, p.y + PH, i); }
+    });
+    s.tug = Math.max(-100, Math.min(100, s.tug));
+    const c = s.W * T / 2 + s.tug * 3.6;
+    s.players.forEach((p, i) => { p.x = c + (i === 0 ? -60 : 38) - PW / 2 + (i === 0 ? 0 : PW); p.vx = 0; p.ground = true; });
+    s.ropes = [100]; s.rope = 100;
+    if (--s.left <= 0 || Math.abs(s.tug) >= 100) { s.won = true; s.winner = s.tug < 0 ? 0 : s.tug > 0 ? 1 : -1; ev(s, 'win', c, 300, s.winner); }
+    s.tick++;
   }
   function placeMovers(s, t) { for (const m of s.movers) [m.px, m.py] = moverPos(m, t); for (const m of s.saws) [m.px, m.py] = moverPos(m, t); }
   function respawn(s, died) {
@@ -277,6 +306,7 @@
   function step(s, inputs) {
     s.ev.length = 0;
     if (s.won) return;
+    if (s.mini === 'tug') return tugStep(s, inputs);
     if (s.dying) { updateMovers(s, true); s.tick++; if (--s.dying === 0) respawn(s, true); return; }
     s.time++;
     updateMovers(s, false);
@@ -351,7 +381,7 @@
         if (c.gone > 1 || !bodies(s).some(p => onTile(p, c.x, c.y))) c.gone--;
         continue;
       }
-      if (c.t) { if (++c.t > CRUMBLE) { c.t = 0; c.gone = REGROW; ev(s, 'break', c.x * T + 16, c.y * T + 16); } continue; }
+      if (c.t) { if (++c.t > CRUMBLE) { c.t = 0; c.gone = s.mini === 'survive' ? 1e9 : REGROW; ev(s, 'break', c.x * T + 16, c.y * T + 16); } continue; }
       if (bodies(s).some(p => p.ground && Math.abs(p.y + p.h - c.y * T) < 1.01 && p.x < c.x * T + T && p.x + p.w > c.x * T)) {
         // 붙어 있는 무너지는 발판은 한꺼번에 흔들림
         for (let x = c.x; tile(s, x, c.y) === 'C'; x--) { const o = s.crumbles[s.cmap[x + ',' + c.y]]; if (!o.gone && !o.t) o.t = 1; }
@@ -401,7 +431,33 @@
       return p.y > s.H * T;
     };
     if (s.race) {
-      s.players.forEach((p, i) => { if (!p.dead && hurtP(p)) { p.dead = 45; s.deaths++; ev(s, 'die1', p.x + PW / 2, p.y + PH / 2, i); p.y = -999; } });
+      s.players.forEach((p, i) => { if (!p.dead && hurtP(p)) { p.dead = s.mini === 'survive' ? 1e9 : 45; s.deaths++; ev(s, 'die1', p.x + PW / 2, p.y + PH / 2, i); p.y = -999; } });
+      if (s.mini === 'coins') {
+        while (s.coins.length < 3 && s.coinSpots.length) { const [x, y] = s.coinSpots[Math.floor(rand(s) * s.coinSpots.length)]; if (!s.coins.some(c => c.x === x && c.y === y)) s.coins.push({ x, y }); }
+        s.coins = s.coins.filter(c => { const i = s.players.findIndex(p => !p.dead && onTile(p, c.x, c.y)); if (i < 0) return true; s.score[i]++; ev(s, 'coin', c.x * T + 16, c.y * T + 16, i); return false; });
+        if (--s.left <= 0) { s.won = true; s.winner = s.score[0] > s.score[1] ? 0 : s.score[1] > s.score[0] ? 1 : -1; ev(s, 'win', s.W * T / 2, 200, s.winner); }
+        s.tick++; return;
+      }
+      if (s.mini === 'bomb') { // 폭탄 돌리기: 닿으면 폭탄이 넘어감, 터질 때 들고 있으면 패배
+        if (s.passCd) s.passCd--;
+        const [a, b] = s.players;
+        if (!s.passCd && !a.dead && !b.dead && a.x < b.x + PW + 3 && a.x + PW + 3 > b.x && a.y < b.y + PH + 3 && a.y + PH + 3 > b.y) { s.bomb = 1 - s.bomb; s.passCd = 45; ev(s, 'pass', b.x, b.y, s.bomb); }
+        if (--s.left <= 0) { const h = s.players[s.bomb]; ev(s, 'boom', h.x + PW / 2, h.y + PH / 2, s.bomb); s.won = true; s.winner = 1 - s.bomb; }
+        s.tick++; return;
+      }
+      if (s.mini === 'crown') { // 왕관 지키기: 혼자 구역 안에 있는 시간 모으기
+        const z = s.zone, inZ = s.players.map(p => !p.dead && p.x + PW > z[0] * T && p.x < (z[0] + z[2]) * T && p.y + PH > z[1] * T && p.y < (z[1] + z[3]) * T);
+        if (inZ[0] !== inZ[1]) { const i = inZ[0] ? 0 : 1; s.score[i]++; if (s.score[i] % 60 === 0) ev(s, 'tick', 0, 0); }
+        const done = s.score.some(v => v >= 600) || --s.left <= 0;
+        if (done) { s.won = true; s.winner = s.score[0] > s.score[1] ? 0 : s.score[1] > s.score[0] ? 1 : -1; ev(s, 'win', s.W * T / 2, 200, s.winner); }
+        s.tick++; return;
+      }
+      if (s.mini === 'climb' && --s.left <= 0) { s.won = true; s.winner = -1; s.tick++; return; }
+      if (s.mini === 'survive') {
+        const alive = s.players.filter(p => !p.dead);
+        if (alive.length <= 1 || --s.left <= 0) { s.won = true; s.winner = alive.length === 1 ? s.players.indexOf(alive[0]) : -1; ev(s, 'win', s.W * T / 2, 200, s.winner); }
+        s.tick++; return;
+      }
       const w = s.players.findIndex(p => !p.dead && (!s.key || p.key) && s.pieces.every(k => k.got) && s.door && onTile(p, s.door.x, s.door.y));
       if (w >= 0) { s.won = true; s.winner = w; ev(s, 'win', s.door.x * T + 16, s.door.y * T, w); }
       s.tick++; return;
@@ -423,7 +479,7 @@
       c: s.crumbles.map(c => (c.gone ? -c.gone : c.t)),
       b: s.boxes.map(b => [r2(b.x), r2(b.y)]),
       pc: bits(s.pieces.map(k => k.got)), ex: bits(s.extenders.map(e => e.got)), ob: s.orbs.map(o => o.back),
-      ic: s.icicles.map(c => [c.st, r2(c.py)]), cp: s.cpOn ? 1 : 0, wn: s.winner, ar: s.arrows.map(a => [r2(a.x), a.y, a.dir]),
+      ic: s.icicles.map(c => [c.st, r2(c.py)]), cp: s.cpOn ? 1 : 0, wn: s.winner, mi: s.mini ? [s.score[0], s.score[1], s.mini === 'bomb' ? 0 : s.left, s.tug, s.coins.map(c => [c.x, c.y]), s.bomb, s.mini === 'bomb' ? Math.min(s.left, 180) : 0] : 0, ar: s.arrows.map(a => [r2(a.x), a.y, a.dir]),
       p: s.players.map(p => [r2(p.x), r2(p.y), r2(p.vx), r2(p.vy), p.ground ? 1 : 0, p.hold ? 1 : 0, p.face, p.key ? 1 : 0, p.dead | 0]),
     };
   }
@@ -440,10 +496,11 @@
     s.arrows = (n.ar || []).map(a => ({ x: a[0], y: a[1], dir: a[2] }));
     (n.p || []).forEach((a, i) => { const p = s.players[i]; if (p) Object.assign(p, { x: a[0], y: a[1], vx: a[2], vy: a[3], ground: !!a[4], hold: !!a[5], face: a[6], key: !!a[7], dead: a[8] | 0 }); });
     s.winner = n.wn ?? -1;
+    if (n.mi) { s.score = [n.mi[0], n.mi[1]]; s.left = n.mi[2]; s.tug = n.mi[3]; s.coins = (n.mi[4] || []).map(c => ({ x: c[0], y: c[1] })); s.bomb = n.mi[5] ?? -1; if (s.mini === 'bomb') s.left = n.mi[6] || 999; }
     placeMovers(s, s.tick);
   }
   const clone = s => ({
-    ...s, ropes: s.ropes.slice(), players: s.players.map(p => ({ ...p })), boxes: s.boxes.map(b => ({ ...b })), open: { ...s.open }, crumbles: s.crumbles.map(c => ({ ...c })),
+    ...s, ropes: s.ropes.slice(), score: s.score.slice(), coins: s.coins.map(c => ({ ...c })), players: s.players.map(p => ({ ...p })), boxes: s.boxes.map(b => ({ ...b })), open: { ...s.open }, crumbles: s.crumbles.map(c => ({ ...c })),
     movers: s.movers.map(m => ({ ...m })), saws: s.saws.map(m => ({ ...m })), pieces: s.pieces.map(k => ({ ...k })), orbs: s.orbs.map(o => ({ ...o })),
     extenders: s.extenders.map(e => ({ ...e })), icicles: s.icicles.map(c => ({ ...c })), arrows: s.arrows.map(a => ({ ...a })), ev: [],
   });
