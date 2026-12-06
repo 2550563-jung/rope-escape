@@ -67,16 +67,20 @@
     if (s.race && s.players.length === 1) s.players.push({ ...s.players[0], sx: s.players[0].sx + 2 });
     // 3~4인 협동: 2P 옆 빈자리에 3P, 4P를 세움
     const want = Math.max(1, Math.min(4, opts.players || s.players.length));
-    if (!s.race && s.players.length >= 2) {
-      const base = s.players[1], free = x => { const i = Math.floor((x + PW / 2) / T), j = Math.floor((base.sy + PH / 2) / T); return !SOLID.has(tile(s, i, j)) && SOLID.has(tile(s, i, j + 1)) || tile(s, i, j + 1) === 'C'; };
+    if (s.players.length >= 2) {
+      const base = s.players[1], ex = level.ex || [], free = x => { const i = Math.floor((x + PW / 2) / T), j = Math.floor((base.sy + PH / 2) / T); if (SOLID.has(tile(s, Math.floor(x / T), j)) || SOLID.has(tile(s, Math.floor((x + PW - 1) / T), j))) return false; return !SOLID.has(tile(s, i, j)) && SOLID.has(tile(s, i, j + 1)) || tile(s, i, j + 1) === 'C'; };
       for (let k = s.players.length; k < want; k++) {
+        const e = ex[k - 2];
+        if (e) { s.players.push({ w: PW, h: PH, sx: e[0] * T + (T - PW) / 2, sy: e[1] * T + T - PH }); continue; }
         let x = null;
-        for (const d of [26, 52, 78, -26, -52, -78, 104, -104]) { const cx = base.sx + d; if (free(cx) && !s.players.some(p => Math.abs(p.sx - cx) < 22)) { x = cx; break; } }
+        for (const d of [26, 52, 78, -26, -52, -78, 104, -104, -64, 64, -40, 40, -90, 90, 130, -130]) { const cx = base.sx + d; if (free(cx) && !s.players.some(p => Math.abs(p.sx - cx) < 22)) { x = cx; break; } }
         s.players.push({ w: PW, h: PH, sx: x == null ? base.sx : x, sy: base.sy });
       }
       s.players.length = Math.max(2, want);
     }
     s.collide = s.players.length > 1;
+    s.score = s.players.map(() => 0); s.tugv = [0, 0];
+    if (s.mini === 'bomb') { s.bomb = Math.floor(rand(s) * s.players.length) % s.players.length; if (s.players.length > 2) s.left = 600 + Math.floor(rand(s) * 600); }
     placeMovers(s, 0);
     respawn(s);
     return s;
@@ -90,7 +94,27 @@
     return out;
   }
   const rand = s => { s.rng = (Math.imul(s.rng ^ (s.rng >>> 15), 2246822519) + 0x9e3779b9) >>> 0; return s.rng / 4294967296; };
+  // 3명 이상 줄다리기: 가운데 매듭을 각자 자기 쪽으로 당김 (사방 줄다리기)
+  const tugDir = (s, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / s.players.length; return [Math.cos(a), Math.sin(a)]; };
+  const TUG_C = [480, 300], TUG_R = [300, 140], TUG_WIN = 70;
+  const topIdx = a => { const m = Math.max(...a); return a.filter(v => v === m).length === 1 ? a.indexOf(m) : -1; };
   function tugStep(s, inputs) {
+    if (s.players.length > 2) {
+      s.time++;
+      const v = s.tugv;
+      s.players.forEach((p, i) => {
+        const k = inputs[i] || {}, edge = k.jump && !p.jumpHeld, d = tugDir(s, i);
+        p.jumpHeld = !!k.jump;
+        if (edge) { v[0] += d[0] * 4; v[1] += d[1] * 4; p.face = d[0] < -0.1 ? -1 : 1; ev(s, 'pull', p.x + PW / 2, p.y + PH, i); }
+      });
+      const m = Math.hypot(v[0], v[1]); if (m > 100) { v[0] *= 100 / m; v[1] *= 100 / m; }
+      s.players.forEach((p, i) => { const d = tugDir(s, i); p.x = TUG_C[0] + d[0] * TUG_R[0] - PW / 2; p.y = TUG_C[1] + d[1] * TUG_R[1] - PH / 2; p.vx = 0; p.vy = 0; p.ground = true; });
+      const pr = s.players.map((p, i) => { const d = tugDir(s, i); return v[0] * d[0] + v[1] * d[1]; });
+      s.score = pr.map(x => Math.max(0, Math.round(x)));
+      const best = Math.max(...pr), w = pr.indexOf(best);
+      if (best >= TUG_WIN || --s.left <= 0) { s.won = true; s.winner = best > 0 && pr.filter(x => x === best).length === 1 ? w : -1; ev(s, 'win', TUG_C[0], TUG_C[1], s.winner); }
+      s.tick++; return;
+    }
     s.time++;
     s.players.forEach((p, i) => {
       const k = inputs[i] || {}, edge = k.jump && !p.jumpHeld;
@@ -261,6 +285,12 @@
       if (away > 0) { p.vx += sx * away; p.vy += sy * away; }
     };
     pull(a, wa, nx, ny); pull(b, wb, -nx, -ny);
+    // 4명: 끌어당기는 줄에 벽에 붙어 매달린 사람은 벽을 타고 올라옴
+    if (s.players.length >= 4 && !s.race && a.hold !== b.hold) {
+      const [h, o] = a.hold ? [a, b] : [b, a], dir = h.x > o.x ? 1 : -1;
+      const col = dir > 0 ? Math.floor((o.x + PW + 1) / T) : Math.floor((o.x - 1) / T), row = Math.floor((o.y + PH / 2) / T);
+      if (!o.ground && Math.hypot(b.x - a.x, b.y - a.y) >= len - 1 && solidAt(s, col, row) && !blocked(s, o, o.x, o.y - 2.5)) { o.y -= 2.5; o.vy = Math.min(o.vy, 0); }
+    }
     return len;
   }
 
@@ -447,21 +477,31 @@
       if (s.mini === 'coins') {
         while (s.coins.length < 3 && s.coinSpots.length) { const [x, y] = s.coinSpots[Math.floor(rand(s) * s.coinSpots.length)]; if (!s.coins.some(c => c.x === x && c.y === y)) s.coins.push({ x, y }); }
         s.coins = s.coins.filter(c => { const i = s.players.findIndex(p => !p.dead && onTile(p, c.x, c.y)); if (i < 0) return true; s.score[i]++; ev(s, 'coin', c.x * T + 16, c.y * T + 16, i); return false; });
-        if (--s.left <= 0) { s.won = true; s.winner = s.score[0] > s.score[1] ? 0 : s.score[1] > s.score[0] ? 1 : -1; ev(s, 'win', s.W * T / 2, 200, s.winner); }
+        if (--s.left <= 0) { s.won = true; s.winner = topIdx(s.score); ev(s, 'win', s.W * T / 2, 200, s.winner); }
         s.tick++; return;
       }
       if (s.mini === 'bomb') { // 폭탄 돌리기: 닿으면 폭탄이 넘어감, 터질 때 들고 있으면 패배
         if (s.passCd) s.passCd--;
-        const [a, b] = s.players;
-        if (!s.passCd && !a.dead && !b.dead && a.x < b.x + PW + 3 && a.x + PW + 3 > b.x && a.y < b.y + PH + 3 && a.y + PH + 3 > b.y) { s.bomb = 1 - s.bomb; s.passCd = 45; ev(s, 'pass', b.x, b.y, s.bomb); }
-        if (--s.left <= 0) { const h = s.players[s.bomb]; ev(s, 'boom', h.x + PW / 2, h.y + PH / 2, s.bomb); s.won = true; s.winner = 1 - s.bomb; }
+        const h0 = s.players[s.bomb];
+        if (!s.passCd && h0 && !h0.dead) for (let j = 0; j < s.players.length; j++) {
+          const b = s.players[j]; if (j === s.bomb || b.dead) continue;
+          if (h0.x < b.x + PW + 3 && h0.x + PW + 3 > b.x && h0.y < b.y + PH + 3 && h0.y + PH + 3 > b.y) { s.bomb = j; s.passCd = 45; ev(s, 'pass', b.x, b.y, j); break; }
+        }
+        if (--s.left <= 0) {
+          const hi = s.bomb, h = s.players[hi]; ev(s, 'boom', h.x + PW / 2, h.y + PH / 2, hi);
+          const rest = s.players.map((p, i) => i).filter(i => i !== hi && !(s.players[i].dead > 1e8));
+          if (rest.length <= 1) { s.won = true; s.winner = rest.length ? rest[0] : -1; }
+          else { // 3명 이상: 터진 사람은 탈락, 남은 사람끼리 다시
+            h.dead = 1e9; h.y = -999; s.bomb = rest[Math.floor(rand(s) * rest.length) % rest.length]; s.left = 600 + Math.floor(rand(s) * 600); s.passCd = 60;
+          }
+        }
         s.tick++; return;
       }
       if (s.mini === 'crown') { // 왕관 지키기: 혼자 구역 안에 있는 시간 모으기
         const z = s.zone, inZ = s.players.map(p => !p.dead && p.x + PW > z[0] * T && p.x < (z[0] + z[2]) * T && p.y + PH > z[1] * T && p.y < (z[1] + z[3]) * T);
-        if (inZ[0] !== inZ[1]) { const i = inZ[0] ? 0 : 1; s.score[i]++; if (s.score[i] % 60 === 0) ev(s, 'tick', 0, 0); }
+        if (inZ.filter(Boolean).length === 1) { const i = inZ.indexOf(true); s.score[i]++; if (s.score[i] % 60 === 0) ev(s, 'tick', 0, 0); }
         const done = s.score.some(v => v >= 600) || --s.left <= 0;
-        if (done) { s.won = true; s.winner = s.score[0] > s.score[1] ? 0 : s.score[1] > s.score[0] ? 1 : -1; ev(s, 'win', s.W * T / 2, 200, s.winner); }
+        if (done) { s.won = true; s.winner = topIdx(s.score); ev(s, 'win', s.W * T / 2, 200, s.winner); }
         s.tick++; return;
       }
       if (s.mini === 'climb' && --s.left <= 0) { s.won = true; s.winner = -1; s.tick++; return; }
@@ -491,7 +531,7 @@
       c: s.crumbles.map(c => (c.gone ? -c.gone : c.t)),
       b: s.boxes.map(b => [r2(b.x), r2(b.y)]),
       pc: bits(s.pieces.map(k => k.got)), ex: bits(s.extenders.map(e => e.got)), ob: s.orbs.map(o => o.back),
-      ic: s.icicles.map(c => [c.st, r2(c.py)]), cp: s.cpOn ? 1 : 0, wn: s.winner, mi: s.mini ? [s.score[0], s.score[1], s.mini === 'bomb' ? 0 : s.left, s.tug, s.coins.map(c => [c.x, c.y]), s.bomb, s.mini === 'bomb' ? Math.min(s.left, 180) : 0] : 0, ar: s.arrows.map(a => [r2(a.x), a.y, a.dir]),
+      ic: s.icicles.map(c => [c.st, r2(c.py)]), cp: s.cpOn ? 1 : 0, wn: s.winner, mi: s.mini ? [s.score.slice(), 0, s.mini === 'bomb' ? 0 : s.left, s.tug, s.coins.map(c => [c.x, c.y]), s.bomb, s.mini === 'bomb' ? Math.min(s.left, 180) : 0, s.tugv.map(r2)] : 0, ar: s.arrows.map(a => [r2(a.x), a.y, a.dir]),
       p: s.players.map(p => [r2(p.x), r2(p.y), r2(p.vx), r2(p.vy), p.ground ? 1 : 0, p.hold ? 1 : 0, p.face, p.key ? 1 : 0, p.dead | 0]),
     };
   }
@@ -508,14 +548,14 @@
     s.arrows = (n.ar || []).map(a => ({ x: a[0], y: a[1], dir: a[2] }));
     (n.p || []).forEach((a, i) => { const p = s.players[i]; if (p) Object.assign(p, { x: a[0], y: a[1], vx: a[2], vy: a[3], ground: !!a[4], hold: !!a[5], face: a[6], key: !!a[7], dead: a[8] | 0 }); });
     s.winner = n.wn ?? -1;
-    if (n.mi) { s.score = [n.mi[0], n.mi[1]]; s.left = n.mi[2]; s.tug = n.mi[3]; s.coins = (n.mi[4] || []).map(c => ({ x: c[0], y: c[1] })); s.bomb = n.mi[5] ?? -1; if (s.mini === 'bomb') s.left = n.mi[6] || 999; }
+    if (n.mi) { s.score = Array.isArray(n.mi[0]) ? n.mi[0].slice() : [n.mi[0], n.mi[1]]; s.tugv = n.mi[7] || [0, 0]; s.left = n.mi[2]; s.tug = n.mi[3]; s.coins = (n.mi[4] || []).map(c => ({ x: c[0], y: c[1] })); s.bomb = n.mi[5] ?? -1; if (s.mini === 'bomb') s.left = n.mi[6] || 999; }
     placeMovers(s, s.tick);
   }
   const clone = s => ({
-    ...s, gateT: s.gateT ? { ...s.gateT } : s.gateT, ropes: s.ropes.slice(), score: s.score.slice(), coins: s.coins.map(c => ({ ...c })), players: s.players.map(p => ({ ...p })), boxes: s.boxes.map(b => ({ ...b })), open: { ...s.open }, crumbles: s.crumbles.map(c => ({ ...c })),
+    ...s, gateT: s.gateT ? { ...s.gateT } : s.gateT, ropes: s.ropes.slice(), score: s.score.slice(), tugv: s.tugv.slice(), coins: s.coins.map(c => ({ ...c })), players: s.players.map(p => ({ ...p })), boxes: s.boxes.map(b => ({ ...b })), open: { ...s.open }, crumbles: s.crumbles.map(c => ({ ...c })),
     movers: s.movers.map(m => ({ ...m })), saws: s.saws.map(m => ({ ...m })), pieces: s.pieces.map(k => ({ ...k })), orbs: s.orbs.map(o => ({ ...o })),
     extenders: s.extenders.map(e => ({ ...e })), icicles: s.icicles.map(c => ({ ...c })), arrows: s.arrows.map(a => ({ ...a })), ev: [],
   });
 
-  g.Engine = { load, step, respawn, snap, apply, clone, tile, laserOn, laserOnLen, laserPhase, blinkPhase, blinkOn, doorReady, placeMovers, T, PW, PH, BOX, ROPE, LASER, LASER_ON, CRUMBLE, REGROW, DEATH, TIMER, BLINK, BLINK_ON };
+  g.Engine = { tugDir, TUG_C, TUG_R, TUG_WIN, load, step, respawn, snap, apply, clone, tile, laserOn, laserOnLen, laserPhase, blinkPhase, blinkOn, doorReady, placeMovers, T, PW, PH, BOX, ROPE, LASER, LASER_ON, CRUMBLE, REGROW, DEATH, TIMER, BLINK, BLINK_ON };
 })(typeof window !== 'undefined' ? window : globalThis);

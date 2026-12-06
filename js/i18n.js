@@ -79,7 +79,7 @@
     '동전 모으기': 'Coin rush', '30초 동안 동전을 더 많이 모으면 승리!': 'Grab more coins in 30 seconds!', '끝까지 버티기': 'Last one standing', '발판이 무너져요! 마지막까지 살아남으면 승리': 'The floor crumbles! Be the last survivor',
     '줄다리기': 'Tug of war', '점프를 마구 연타! 상대를 내 쪽 깃발까지 끌고 와요': 'Mash jump! Pull your opponent to your flag', '폭탄 돌리기': 'Hot bomb',
     '폭탄을 든 사람은 상대에게 닿아서 넘기세요! 터질 때 들고 있으면 패배': 'Touch your opponent to pass the bomb! Holding it when it blows loses', '왕관 지키기': 'King of the crown',
-    '금빛 구역에 혼자 오래 있으면 점수! 10초를 먼저 모으면 승리': 'Stay alone in the golden zone! First to 10 seconds wins', '탑 오르기': 'Tower climb', '먼저 꼭대기 문에 들어가면 승리!': 'First to the top door wins!',
+    '점프를 마구 연타! 가운데 매듭을 내 색 동그라미까지 끌어와요': 'Mash jump! Drag the knot into your colored circle', '금빛 구역에 혼자 오래 있으면 점수! 10초를 먼저 모으면 승리': 'Stay alone in the golden zone! First to 10 seconds wins', '탑 오르기': 'Tower climb', '먼저 꼭대기 문에 들어가면 승리!': 'First to the top door wins!',
     // 방 이름 (직접 만든 방)
     '튜토리얼': 'Tutorial', '첫 번째 방': 'The first room', '높은 벽': 'High wall', '번갈아 문 열기': 'Take turns', '스프링 점프': 'Spring jump', '무너지는 다리': 'Crumbling bridge',
     '움직이는 발판': 'Moving platform', '레이저 탈출': 'Laser escape', '혼자 걷기': 'First steps', '레이저 복도': 'Laser hallway', '미끄러운 얼음': 'Slippery ice', '바람 골짜기': 'Windy valley',

@@ -324,7 +324,7 @@
         x.fillStyle = '#b8860b'; x.beginPath(); x.arc(kx - 6, ky, 2.2, 0, 7); x.fill(); x.lineWidth = 1;
       }
       // 줄
-      if (s.players.length >= 2 && !s.race && !(s.dying && s.dying < 34)) for (let j = 0; j < s.players.length - 1; j++) {
+      if (s.players.length >= 2 && !s.race && !(s.mini === 'tug' && s.players.length > 2) && !(s.dying && s.dying < 34)) for (let j = 0; j < s.players.length - 1; j++) {
         const a = s.players[j], b = s.players[j + 1], len = (s.ropes && s.ropes[j]) || s.rope, pa = this.pullInfo(s, j), pb = this.pullInfo(s, j + 1);
         const ax = pa ? pa.front[0] : a.x + 11, ay = pa ? pa.front[1] : a.y + 15, bx = pb ? pb.front[0] : b.x + 11, by = pb ? pb.front[1] : b.y + 15;
         const d = Math.hypot(bx - ax, by - ay), sag = Math.max(0, len - d) * 0.45, mx = (ax + bx) / 2, my = (ay + by) / 2 + sag;
@@ -351,7 +351,17 @@
         x.strokeStyle = '#ffd166'; x.setLineDash([6, 5]); x.lineWidth = 2; x.strokeRect(zx * T + 1, zy * T + 1, zw * T - 2, zh * T - 2); x.setLineDash([]); x.lineWidth = 1;
         x.font = '22px system-ui'; x.textAlign = 'center'; x.fillText('👑', (zx + zw / 2) * T, zy * T - 6);
       }
-      if (s.mini === 'tug') {
+      if (s.mini === 'tug' && s.players.length > 2) { // 사방 줄다리기: 각자 발판, 목표 표시, 매듭으로 이어진 줄
+        const E = Engine, [cx, cy] = E.TUG_C, [rx, ry] = E.TUG_R, v = s.tugv || [0, 0], kx = cx + (v[0] / 100) * rx, ky = cy + (v[1] / 100) * ry;
+        s.players.forEach((p, i) => {
+          const d = E.tugDir(s, i), tx = cx + d[0] * rx * (E.TUG_WIN / 100), ty = cy + d[1] * ry * (E.TUG_WIN / 100);
+          x.fillStyle = '#6b6f80'; x.fillRect(p.x - 10, p.y + 28, 42, 8); x.fillStyle = this.pc(i); x.fillRect(p.x - 10, p.y + 28, 42, 3);
+          x.globalAlpha = 0.5; x.strokeStyle = this.pc(i); x.lineWidth = 3; x.setLineDash([5, 4]); x.beginPath(); x.arc(tx, ty, 14, 0, 7); x.stroke(); x.setLineDash([]); x.globalAlpha = 1;
+        });
+        x.strokeStyle = '#c9a66b'; x.lineWidth = 4;
+        s.players.forEach(p => { x.beginPath(); x.moveTo(p.x + 11, p.y + 15); x.lineTo(kx, ky); x.stroke(); });
+        x.fillStyle = '#ffd166'; x.strokeStyle = '#8a5a1a'; x.lineWidth = 2; x.beginPath(); x.arc(kx, ky, 9, 0, 7); x.fill(); x.stroke(); x.lineWidth = 1;
+      } else if (s.mini === 'tug') {
         for (const [fx, i] of [[60, 0], [900, 1]]) { x.fillStyle = '#c9ccd6'; x.fillRect(fx, 380, 4, 100); x.fillStyle = this.pc(i); x.beginPath(); x.moveTo(fx + 4, 380); x.lineTo(fx + 40, 394); x.lineTo(fx + 4, 408); x.fill(); }
         x.fillStyle = 'rgba(255,255,255,.25)'; x.fillRect(478, 420, 4, 60);
       }
@@ -392,7 +402,23 @@
         x.fillStyle = '#ff7b2e'; x.beginPath(); x.ellipse(tx, ty - 4, 5 * f, 9 * f, 0, 0, 7); x.fill();
         x.fillStyle = '#ffe08a'; x.beginPath(); x.ellipse(tx, ty - 2, 2.5 * f, 5 * f, 0, 0, 7); x.fill();
       }
-      if (s.mini) { // 파티 점수판
+      if (s.mini && s.players.length > 2) { // 3~4명 점수판: 각자 색으로
+        x.save(); x.translate(0, 34); x.fillStyle = 'rgba(10,8,20,.7)'; rr(x, 270, 30, 420, 42, 12); x.fill();
+        x.font = 'bold 20px system-ui'; x.textAlign = 'center';
+        const secs = Math.ceil(Math.max(0, s.left) / 60), n = s.players.length, at = i => 400 + (i * 260) / (n - 1);
+        x.fillStyle = '#fff'; if (s.mini !== 'bomb') x.fillText('⏳' + secs, 312, 58);
+        s.players.forEach((p, i) => {
+          x.fillStyle = this.pc(i); const out = p.dead > 1e8;
+          let t = i + 1 + 'P';
+          if (s.mini === 'coins') t = '● ' + s.score[i];
+          else if (s.mini === 'crown') t = '👑' + (s.score[i] / 60).toFixed(1);
+          else if (s.mini === 'tug') t = Math.min(100, Math.round((s.score[i] / Engine.TUG_WIN) * 100)) + '%';
+          else if (s.mini === 'bomb' && s.bomb === i) t = '💣' + t;
+          if (out) { x.globalAlpha = 0.35; t = '✖ ' + (i + 1) + 'P'; }
+          x.fillText(t, at(i), 58); x.globalAlpha = 1;
+        });
+        x.restore();
+      } else if (s.mini) { // 파티 점수판
         x.save(); x.translate(0, 34); x.fillStyle = 'rgba(10,8,20,.7)'; rr(x, 330, 30, 300, 42, 12); x.fill();
         x.font = 'bold 20px system-ui'; x.textAlign = 'center';
         const secs = Math.ceil(Math.max(0, s.left) / 60);

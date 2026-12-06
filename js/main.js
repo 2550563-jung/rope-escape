@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const VERSION = 9, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
+  const VERSION = 10, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
   const CONN_OPTS = { reliable: true, serialization: 'json' };
   const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] };
   const $ = id => document.getElementById(id);
@@ -76,8 +76,8 @@
 
   function openSelect() {
     showScreen('select'); overlay(null);
-    $('raceBtn').hidden = $('partyBtn').hidden = !(mode === 'local' || (mode === 'host' && liveGuests().length === 1));
-    $('netInfo').hidden = mode !== 'host'; if (mode === 'host') $('netInfo').textContent = `👥 지금 ${1 + liveGuests().length}명 · 최대 3명까지 같이 해요 (경쟁·파티 모드는 2명일 때만)`;
+    $('raceBtn').hidden = $('partyBtn').hidden = !(mode === 'local' || (mode === 'host' && liveGuests().length >= 1));
+    $('netInfo').hidden = mode !== 'host'; if (mode === 'host') $('netInfo').textContent = `👥 지금 ${1 + liveGuests().length}명 · 최대 4명까지 같이 해요`;
     fromEditor = false;
     $('selTitle').textContent = mode === 'solo' ? '혼자 하기' : mode === 'local' ? '둘이서 (한 기기)' : '온라인 — 방 고르기';
     const prog = progress[listName()], box = $('levels');
@@ -140,7 +140,7 @@
     if (!s || screen !== 'game') return;
     if (mode === 'guest') return send({ t: 'retry' });
     if (race && resultShown) return;
-    s = Engine.load(level, { race: !!race, players: race || party ? undefined : s.players.length }); R.reset(); resultShown = false; wonTick = 0; paused = false; overlay(null); showHint();
+    s = Engine.load(level, { race: !!race, players: s.players.length }); R.reset(); resultShown = false; wonTick = 0; paused = false; overlay(null); showHint();
     if (mode === 'host') sendSnap();
   }
   function record() {
@@ -376,8 +376,8 @@
     d.requestFullscreen().then(() => { try { window.screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} setTimeout(fit, 300); }).catch(() => {});
   };
 
-  // ── 온라인 (WebRTC P2P, 방장이 물리 계산, 최대 3명) ──
-  const MAXP = 3;
+  // ── 온라인 (WebRTC P2P, 방장이 물리 계산, 최대 4명) ──
+  const MAXP = 4;
   let peer = null, conn = null, roomCode = '', lastRecv = 0, pingMs = 0, pending = [], snaps = [];
   let reconnectTries = 0, reconnectTimer = null, everConnected = false, hostOpen = false, hostTries = 0;
   let guests = [], myPidx = 1, netNames = [], netColors = [];
@@ -632,11 +632,11 @@
   function onSnap(d) {
     const lv = d.pm ? LEVELS.mini[d.pm[2]] : d.cu ? customLevel : (d.rc ? LEVELS.solo : LEVELS.coop)[d.i];
     if (!lv || !d.st) return;
-    if (d.rc) { race = race || { score: [0, 0], round: 0, used: [] }; race.score = d.sc || race.score; } else race = null;
-    if (d.pm) { const nr = !party || party.round !== d.pm[0]; party = party || { order: [], score: [0, 0] }; party.score = d.pm[1]; party.mini = d.pm[2]; if (nr) { party.round = d.pm[0]; s = null; } } else party = null;
-    if (!s || d.i !== index || screen !== 'game' || !!s.race !== !!d.rc || s.players.length !== d.st.p.length || (d.cu ? level !== lv : level && level.custom) || (race && race.round !== d.rd)) {
+    if (d.rc) { race = race || { n: 2, score: [0, 0], round: 0, used: [] }; race.score = d.sc || race.score; race.n = race.score.length; } else race = null;
+    if (d.pm) { const nr = !party || party.round !== d.pm[0]; party = party || { n: 2, order: [], score: [0, 0] }; party.score = d.pm[1]; party.n = party.score.length; party.mini = d.pm[2]; if (nr) { party.round = d.pm[0]; s = null; } } else party = null;
+    if (!s || d.i !== index || screen !== 'game' || !!s.race !== (!!d.rc || (!!d.pm && d.pm[2] !== 'tug')) || (s.mini || null) !== (d.pm ? d.pm[2] : null) || s.players.length !== d.st.p.length || (d.cu ? level !== lv : level && level.custom) || (race && race.round !== d.rd)) {
       if (race) race.round = d.rd;
-      index = d.i; level = lv; s = Engine.load(level, { race: !!d.rc, mini: d.pm ? d.pm[2] : null, players: d.pm || d.rc ? undefined : d.st.p.length }); R.setLevel(s); snaps = []; applyColors();
+      index = d.i; level = lv; s = Engine.load(level, { race: !!d.rc, mini: d.pm ? d.pm[2] : null, players: d.st.p.length }); R.setLevel(s); snaps = []; applyColors();
       resultShown = false; overlay(null); showScreen('game'); buildTouch(); showHint();
     }
     snaps.push({ at: performance.now(), st: d.st }); if (snaps.length > 8) snaps.shift();
@@ -892,13 +892,13 @@
   // ── 경쟁 모드: 줄 없이 같은 방에서 열쇠를 먼저 줍고 문에 들어가면 승리, 3판 2선승 ──
   let race = null;
   const racePool = () => LEVELS.solo.map((l, i) => (['쉬움', '보통', '기믹', '어려움'].includes(l.tier) ? i : -1)).filter(i => i >= 0);
-  function startRace() { race = { score: [0, 0], round: 0, used: [] }; raceNext(); }
+  function startRace() { const n = mode === 'host' ? assignPlayers() : 2; race = { n, score: Array(n).fill(0), round: 0, used: [] }; raceNext(); }
   function raceNext() {
     if (!race) return;
     const pool = racePool().filter(i => !race.used.includes(i)), i = pool[Math.floor(Math.random() * pool.length)];
     race.used.push(i); race.round++;
-    if (mode === 'host') assignPlayers(2);
-    index = i; level = LEVELS.solo[i]; s = Engine.load(level, { race: true }); R.setLevel(s);
+    if (mode === 'host') race.n = Math.min(race.n, assignPlayers(race.n));
+    index = i; level = LEVELS.solo[i]; s = Engine.load(level, { race: true, players: race.n }); R.setLevel(s);
     resultShown = false; wonTick = 0; paused = false; overlay(null); showScreen('game'); applyColors(); tipAt = -1;
     buildTouch(); showHint(`⚔ ${race.round}판 · 먼저 열쇠를 줍고 문에 들어가면 승리!`); Sfx.play('click');
     if (mode === 'host') sendSnap();
@@ -906,9 +906,9 @@
   function raceResult() {
     resultShown = true;
     const w = s.winner;
-    const [a, b] = race.score, done = a >= 2 || b >= 2, name = i => (mode === 'host' || mode === 'guest') ? (i === myIdx() ? '나' : netNames[i] || partnerName || '친구') : i + 1 + 'P';
+    const done = race.score.some(v => v >= 2), name = i => (mode === 'host' || mode === 'guest') ? (i === myIdx() ? '나' : netNames[i] || partnerName || '친구') : i + 1 + 'P';
     if (done && (mode === 'local' || w === myIdx())) stat('compWins');
-    overlay(`<div class="res"><h2>${done ? '🏆 ' + esc(name(w)) + ' 최종 승리!' : esc(name(w)) + ' 이번 판 승리!'}</h2><div class="big">${a} : ${b}</div><p class="mut">1P ${esc(name(0))} · 2P ${esc(name(1))}</p>
+    overlay(`<div class="res"><h2>${done ? '🏆 ' + esc(name(w)) + ' 최종 승리!' : esc(name(w)) + ' 이번 판 승리!'}</h2><div class="big">${race.score.join(' : ')}</div><p class="mut">${whoLine(name, race.score.length)}</p>
       ${done ? (mode === 'guest' ? '<p class="mut">방장이 다음을 고르는 중</p>' : '<div class="row"><button data-a="raceAgain">⚔ 다시 대결</button><button data-a="select" class="ghost">목록</button></div>') : '<p class="mut">곧 다음 판...</p>'}</div>`);
     if (done) Sfx.play('win');
     if (!done && mode !== 'guest') setTimeout(() => { if (race && resultShown) raceNext(); }, 2400);
@@ -920,31 +920,35 @@
   const MINIS = ['coins', 'survive', 'tug', 'bomb', 'crown', 'climb'], ROUNDS = 5;
   function startParty() {
     const order = MINIS.slice().sort(() => Math.random() - 0.5).slice(0, ROUNDS);
-    race = null; speed = null; party = { order, round: 0, score: [0, 0], mini: null }; partyNext();
+    const n = mode === 'host' ? assignPlayers() : 2;
+    race = null; speed = null; party = { n, order, round: 0, score: Array(n).fill(0), mini: null }; partyNext();
   }
   function partyNext() {
     if (!party) return;
     party.round++; party.mini = party.order[party.round - 1];
-    if (mode === 'host') assignPlayers(2);
-    level = LEVELS.mini[party.mini]; index = 0; s = Engine.load(level, { mini: party.mini }); R.setLevel(s);
+    if (mode === 'host') party.n = Math.min(party.n, assignPlayers(party.n));
+    level = LEVELS.mini[party.mini]; index = 0; s = Engine.load(level, { mini: party.mini, players: party.n }); R.setLevel(s);
     resultShown = false; wonTick = 0; paused = false; overlay(null); showScreen('game'); applyColors(); tipAt = -1;
-    buildTouch(); showHint(`🎉 ${party.round}/${ROUNDS} · ${level.hint}`); Sfx.play('click');
+    buildTouch(); showHint(`🎉 ${party.round}/${ROUNDS} · ${miniHint()}`); Sfx.play('click');
     if (mode === 'host') sendSnap();
   }
   function partyResult() {
     resultShown = true;
     const w = s.winner;
-    const [a, b] = party.score, last = party.round >= ROUNDS, online = mode === 'host' || mode === 'guest';
+    const sc = party.score, last = party.round >= ROUNDS, online = mode === 'host' || mode === 'guest';
     const name = i => (online ? (i === myIdx() ? '나' : netNames[i] || partnerName || '친구') : i + 1 + 'P');
+    const top = Math.max(...sc), champ = sc.filter(v => v === top).length === 1 ? sc.indexOf(top) : -1;
     let title = w >= 0 ? `${esc(name(w))} 승리!` : '무승부!';
-    if (last) title = a === b ? '🤝 공동 우승!' : `🏆 ${esc(name(a > b ? 0 : 1))} 파티 우승!`;
-    if (last && a !== b && (mode === 'local' || (a > b ? 0 : 1) === myIdx())) stat('compWins');
-    overlay(`<div class="res"><h2>${title}</h2><p class="mut">${party.round}/${ROUNDS} · ${esc(level.name)}</p><div class="big">${a} : ${b}</div><p class="mut">1P ${esc(name(0))} · 2P ${esc(name(1))}</p>
+    if (last) title = champ < 0 ? '🤝 공동 우승!' : `🏆 ${esc(name(champ))} 파티 우승!`;
+    if (last && champ >= 0 && (mode === 'local' || champ === myIdx())) stat('compWins');
+    overlay(`<div class="res"><h2>${title}</h2><p class="mut">${party.round}/${ROUNDS} · ${esc(level.name)}</p><div class="big">${sc.join(' : ')}</div><p class="mut">${whoLine(name, sc.length)}</p>
       ${last ? (mode === 'guest' ? '<p class="mut">방장이 다음을 고르는 중</p>' : '<div class="row"><button data-a="partyAgain">🎉 다시 파티</button><button data-a="select" class="ghost">목록</button></div>') : '<p class="mut">곧 다음 미니게임...</p>'}</div>`);
     Sfx.play(last ? 'win' : 'star', 1);
     if (!last && mode !== 'guest') setTimeout(() => { if (party && resultShown) partyNext(); }, 2600);
   }
   $('partyBtn').onclick = () => startParty();
+  const whoLine = (name, n) => Array.from({ length: n }, (_, i) => `${i + 1}P ${esc(name(i))}`).join(' · ');
+  const miniHint = () => (party && party.mini === 'tug' && party.n > 2 ? '점프를 마구 연타! 가운데 매듭을 내 색 동그라미까지 끌어와요' : level.hint);
 
   // ── 연속 도전(스피드런): 한 단계의 방을 쉬지 않고 이어서, 전체 시간 기록 ──
   let speed = null;
@@ -1001,7 +1005,7 @@
     const net = mode === 'host' || mode === 'guest' ? (online() ? `📶 ${pingMs}ms · ${ppl > 2 ? '👥 ' + ppl + '명' : (mode === 'host' ? netNames[1] || '' : partnerName)}` : '📵') : '';
     const txt = [`${index + 1}. ${level.name}`, party ? party.round + ':' + party.score.join() : '', fmt(s.time), speed ? speed.ticks : 0, race ? race.score.join() + race.round : '', `💀 ${s.deaths}`, net, s.hasStar].join('|');
     if (txt === barCache) return; barCache = txt;
-    $('gTitle').textContent = party ? `🎉 ${party.round}/${ROUNDS} · ${level.name} · ${party.score[0]} : ${party.score[1]}` : race ? `⚔ ${race.round}판 · ${race.score[0]} : ${race.score[1]}` : `${index + 1}. ${level.name}`;
+    $('gTitle').textContent = party ? `🎉 ${party.round}/${ROUNDS} · ${level.name} · ${party.score.join(' : ')}` : race ? `⚔ ${race.round}판 · ${race.score.join(' : ')}` : `${index + 1}. ${level.name}`;
     $('gClock').textContent = speed ? `⏱ 연속 ${fmt(speed.ticks)} · ${speed.pos + 1}/${speed.idx.length}` : '⏱ ' + fmt(s.time) + ` / ${level.par}초`;
     $('gDeaths').textContent = `💀 ${s.deaths}` + (s.star ? (s.hasStar ? ' · ⭐' : ' · ☆') : '');
     $('gNet').textContent = net;

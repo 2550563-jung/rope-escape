@@ -205,6 +205,9 @@
       p(13, 14, '1'); p(16, 14, '2');
     }),
   };
+  // 3~4명일 때 3P, 4P 시작 자리 (타일 좌표)
+  const EX = { coins: [[14, 7], [15, 7]], survive: [[12, 11], [16, 11]], bomb: [[10, 14], [19, 14]], crown: [[7, 14], [22, 14]], climb: [[8, 14], [21, 14]] };
+  for (const k in EX) g.LEVELS.mini[k].ex = EX[k];
   // 방 고유 번호: 별을 놓기 전 모양으로 만듦 (방 순서가 바뀌어도 기록 유지)
   g.LEVELS.hashOf = lv => { const t = lv.rows.join('') + JSON.stringify(lv.movers || []) + JSON.stringify(lv.saws || []) + (lv.laserShift || 0); let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0).toString(36); };
 })(typeof window !== 'undefined' ? window : globalThis);
