@@ -20,11 +20,12 @@
   }
 
   function solve(level, limit = 250000, opts = {}) {
-    const s0 = Engine.load(level);
+    const s0 = opts.start ? Engine.clone(opts.start) : Engine.load(level, opts.players ? { players: opts.players } : {});
     const fk = s0.key && field(s0, s0.key), fd = field(s0, s0.door), lever = s0.plates.find(p => p.c === 'L'), fl = lever && field(s0, lever);
     const fp = s0.pieces.map(k => field(s0, k)), fs = opts.star && s0.star && field(s0, s0.star);
     const at = (m, p) => m.get(Math.floor((p.x + 11) / 32) + ',' + Math.floor((p.y + 14) / 32)) ?? 60;
     const score = s => {
+      if (opts.score) return opts.score(s);
       const P = s.players;
       if (fs && !s.hasStar) return 6000 + Math.min(...P.map(p => at(fs, p))) * 6;
       const left = s.pieces.map((k, i) => (k.got ? null : fp[i])).filter(Boolean);
@@ -34,7 +35,16 @@
       return P.reduce((a, p) => a + at(fd, p), 0) * 5;
     };
     const timed = s0.movers.length || s0.lasers.length || s0.saws.length || s0.shooters.length || s0.icicles.length || s0.rows.some(r => /[Yy]/.test(r));
-    const acts = s0.players.length === 2 ? two.flatMap(a => two.map(b => [a, b])) : one.map(a => [a]);
+    let acts;
+    if (s0.players.length === 2) acts = two.flatMap(a => two.map(b => [a, b]));
+    else if (s0.players.length === 3) {
+      // 3명: 모든 조합(343)은 너무 많아서, 같이 움직이기 / 한 명만 다르게 / 한 명만 쉬기 / 한 명 끌어당기기 조합만
+      const set = new Map(), add = a => set.set(JSON.stringify(a), a);
+      for (const a of one) add([a, a, a]);
+      for (let i = 0; i < 3; i++) for (const b of two) for (const a of [{}, ...one.slice(1, 3)]) add([0, 1, 2].map(k => (k === i ? b : a)));
+      for (let i = 0; i < 3; i++) for (const a of one) add([0, 1, 2].map(k => (k === i ? {} : a)));
+      acts = [...set.values()];
+    } else acts = one.map(a => [a]);
     const heap = [];
     const push = n => { heap.push(n); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p].f <= heap[i].f) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
     const pop = () => { const top = heap[0], l = heap.pop(); if (heap.length) { heap[0] = l; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1].f < heap[c].f) c++; if (heap[i].f <= heap[c].f) break; [heap[i], heap[c]] = [heap[c], heap[i]]; i = c; } } return top; };
@@ -45,10 +55,11 @@
       for (const a of acts) {
         const s = Engine.clone(cur.s);
         for (let i = 0; i < CHUNK && !s.won && !s.dying; i++) Engine.step(s, a);
-        if (s.won && (!opts.star || s.hasStar)) return { ok: true, n, ticks: s.time, path: { a, prev: cur.path } };
+        if ((s.won && (!opts.star || s.hasStar)) || (opts.goal && !s.dying && opts.goal(s))) return { ok: true, n, ticks: s.time, s, path: { a, prev: cur.path } };
         if (s.won) continue;
         if (s.dying || s.deaths) continue;
-        const key = s.players.map(p => [p.x / 6 | 0, p.y / 6 | 0, Math.round(p.vy / 3), p.ground ? 1 : 0].join()).join('|') +
+        const g = opts.grid || (s.players.length >= 3 ? 10 : 6); // 3명은 상태가 너무 많아 더 크게 묶음
+        const key = s.players.map(p => [p.x / g | 0, p.y / g | 0, p.ground ? 0 : Math.round(p.vy / 4), p.ground ? 1 : 0].join()).join('|') +
           (s.hasKey ? 'k' : '') + (s.hasStar ? 's' : '') + (s.lever ? 'l' : '') + (s.red ? 'r' : '') + (s.timer / 40 | 0) + (s.rope / 30 | 0) + s.ropeMax + s.crumbles.map(c => (c.gone ? 'g' : c.t ? 't' : '')).join('') +
           s.boxes.map(b => (b.x / 8 | 0) + ':' + (b.y / 8 | 0)).join(',') + s.pieces.map(k => (k.got ? 1 : 0)).join('') + s.orbs.map(o => (o.back ? 1 : 0)).join('') + s.players.map(p => p.airJump).join('') +
           (timed ? '@' + (Math.floor(s.tick / CHUNK) % (720 / CHUNK)) : '');

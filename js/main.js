@@ -77,7 +77,7 @@
   function openSelect() {
     showScreen('select'); overlay(null);
     $('raceBtn').hidden = $('partyBtn').hidden = !(mode === 'local' || (mode === 'host' && liveGuests().length === 1));
-    $('netInfo').hidden = mode !== 'host'; if (mode === 'host') $('netInfo').textContent = `👥 지금 ${1 + liveGuests().length}명 · 최대 4명까지 같이 해요 (경쟁·파티 모드는 2명일 때만)`;
+    $('netInfo').hidden = mode !== 'host'; if (mode === 'host') $('netInfo').textContent = `👥 지금 ${1 + liveGuests().length}명 · 최대 3명까지 같이 해요 (경쟁·파티 모드는 2명일 때만)`;
     fromEditor = false;
     $('selTitle').textContent = mode === 'solo' ? '혼자 하기' : mode === 'local' ? '둘이서 (한 기기)' : '온라인 — 방 고르기';
     const prog = progress[listName()], box = $('levels');
@@ -376,8 +376,8 @@
     d.requestFullscreen().then(() => { try { window.screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} setTimeout(fit, 300); }).catch(() => {});
   };
 
-  // ── 온라인 (WebRTC P2P, 방장이 물리 계산, 최대 4명) ──
-  const MAXP = 4;
+  // ── 온라인 (WebRTC P2P, 방장이 물리 계산, 최대 3명) ──
+  const MAXP = 3;
   let peer = null, conn = null, roomCode = '', lastRecv = 0, pingMs = 0, pending = [], snaps = [];
   let reconnectTries = 0, reconnectTimer = null, everConnected = false, hostOpen = false, hostTries = 0;
   let guests = [], myPidx = 1, netNames = [], netColors = [];

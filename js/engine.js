@@ -18,8 +18,12 @@
 
   const moverPos = (m, t) => { const o = (1 - Math.cos(2 * Math.PI * t / m.period)) / 2; return [(m.x + m.dx * o) * T, (m.y + m.dy * o) * T]; };
   const laserPhase = (s, x, t = s.tick) => (((Math.floor(t) + x * s.laserShift) % LASER) + LASER) % LASER;
-  const laserOn = (s, x, t) => laserPhase(s, x, t) < LASER_ON;
-  const blinkPhase = (s, t = s.tick) => ((Math.floor(t) % BLINK) + BLINK) % BLINK;
+  // 3명일 때는 줄이 길어 지나가기 어려우니 레이저가 꺼진 시간·무너지는 시간·버튼 시간을 늘려 줌 (2명은 그대로)
+  const big = s => s.players.length >= 3 && !s.race;
+  const laserOnLen = s => (big(s) ? 70 : LASER_ON);
+  const laserOn = (s, x, t) => laserPhase(s, x, t) < laserOnLen(s);
+  // 3명이면 깜빡이 블록도 1.5배 느리게
+  const blinkPhase = (s, t = s.tick) => { const k = s.players && s.players.length >= 3 && !s.race ? 1.5 : 1, f = Math.floor(Math.floor(t) / k); return ((f % BLINK) + BLINK) % BLINK; };
   const GATES = ['A', 'B', 'G', 'H'];
   const SOLID = new Set(['#', 'I', 'm', '(', ')', '{', '}']);
 
@@ -114,6 +118,7 @@
     s.cpOn = false; s.winner = -1;
     s.players.forEach(p => Object.assign(p, { key: false, dead: 0, x: p.sx, y: p.sy, vx: 0, vy: 0, ground: true, hold: false, jumpHeld: true, coyote: 0, buf: 0, cut: false, face: 1, inPortal: false, launch: 0, airJump: 0 }));
     s.boxes.forEach(b => Object.assign(b, { x: b.sx, y: b.sy, vx: 0, vy: 0, ground: true, inPortal: false, launch: 0 }));
+    s.gateT = { A: 0, B: 0 };
     s.hasKey = false; s.hasStar = false; s.lever = false; s.timer = 0; s.rope = s.ropeMax = ROPE; s.ropes = s.players.slice(1).map(() => ROPE); s.dying = 0; s.red = true; s.zDown = false;
     s.time = 0; // 죽으면 시간도 처음부터
     s.open = { A: false, B: false, G: false, H: false };
@@ -386,7 +391,7 @@
         if (c.gone > 1 || !bodies(s).some(p => onTile(p, c.x, c.y))) c.gone--;
         continue;
       }
-      if (c.t) { if (++c.t > CRUMBLE) { c.t = 0; c.gone = s.mini === 'survive' ? 1e9 : REGROW; ev(s, 'break', c.x * T + 16, c.y * T + 16); } continue; }
+      if (c.t) { if (++c.t > (big(s) ? 84 : CRUMBLE)) { c.t = 0; c.gone = s.mini === 'survive' ? 1e9 : REGROW; ev(s, 'break', c.x * T + 16, c.y * T + 16); } continue; }
       if (bodies(s).some(p => p.ground && Math.abs(p.y + p.h - c.y * T) < 1.01 && p.x < c.x * T + T && p.x + p.w > c.x * T)) {
         // 붙어 있는 무너지는 발판은 한꺼번에 흔들림
         for (let x = c.x; tile(s, x, c.y) === 'C'; x--) { const o = s.crumbles[s.cmap[x + ',' + c.y]]; if (!o.gone && !o.t) o.t = 1; }
@@ -400,13 +405,15 @@
     let zNow = false;
     for (const pl of s.plates) if (bodies(s).some(p => onTile(p, pl.x, pl.y))) {
       if (pl.c === 'L') { if (!s.lever) ev(s, 'lever', pl.x * T + 16, pl.y * T + 16); s.lever = true; open.G = true; }
-      else if (pl.c === 'T') { if (s.timer < TIMER - 30) ev(s, 'button', pl.x * T + 16, pl.y * T + 28); s.timer = TIMER; }
+      else if (pl.c === 'T') { const tt = big(s) ? TIMER * 1.6 : TIMER; if (s.timer < tt - 30) ev(s, 'button', pl.x * T + 16, pl.y * T + 28); s.timer = tt; }
       else if (pl.c === 'Z') zNow = true;
       else open[pl.c.toUpperCase()] = true;
     }
     if (zNow && !s.zDown) { s.red = !s.red; ev(s, 'switch', 0, 0); }
     s.zDown = zNow;
     if (s.timer > 0) open.H = true;
+    // 3명일 때는 발판에서 내려와도 철문이 2.5초 동안 열려 있음
+    if (big(s)) { s.gateT = s.gateT || { A: 0, B: 0 }; for (const c of ['A', 'B']) { if (open[c]) s.gateT[c] = 150; else if (s.gateT[c] > 0) { s.gateT[c]--; open[c] = true; } } }
     // 게이트 자리에 누가 있으면 닫히지 않음
     for (const c of ['A', 'B', 'H']) if (s.open[c] && !open[c]) {
       if (bodies(s).some(p => [[p.x, p.y], [p.x + p.w - 0.01, p.y], [p.x, p.y + p.h - 0.01], [p.x + p.w - 0.01, p.y + p.h - 0.01]]
@@ -505,10 +512,10 @@
     placeMovers(s, s.tick);
   }
   const clone = s => ({
-    ...s, ropes: s.ropes.slice(), score: s.score.slice(), coins: s.coins.map(c => ({ ...c })), players: s.players.map(p => ({ ...p })), boxes: s.boxes.map(b => ({ ...b })), open: { ...s.open }, crumbles: s.crumbles.map(c => ({ ...c })),
+    ...s, gateT: s.gateT ? { ...s.gateT } : s.gateT, ropes: s.ropes.slice(), score: s.score.slice(), coins: s.coins.map(c => ({ ...c })), players: s.players.map(p => ({ ...p })), boxes: s.boxes.map(b => ({ ...b })), open: { ...s.open }, crumbles: s.crumbles.map(c => ({ ...c })),
     movers: s.movers.map(m => ({ ...m })), saws: s.saws.map(m => ({ ...m })), pieces: s.pieces.map(k => ({ ...k })), orbs: s.orbs.map(o => ({ ...o })),
     extenders: s.extenders.map(e => ({ ...e })), icicles: s.icicles.map(c => ({ ...c })), arrows: s.arrows.map(a => ({ ...a })), ev: [],
   });
 
-  g.Engine = { load, step, respawn, snap, apply, clone, tile, laserOn, laserPhase, blinkPhase, blinkOn, doorReady, placeMovers, T, PW, PH, BOX, ROPE, LASER, LASER_ON, CRUMBLE, REGROW, DEATH, TIMER, BLINK, BLINK_ON };
+  g.Engine = { load, step, respawn, snap, apply, clone, tile, laserOn, laserOnLen, laserPhase, blinkPhase, blinkOn, doorReady, placeMovers, T, PW, PH, BOX, ROPE, LASER, LASER_ON, CRUMBLE, REGROW, DEATH, TIMER, BLINK, BLINK_ON };
 })(typeof window !== 'undefined' ? window : globalThis);

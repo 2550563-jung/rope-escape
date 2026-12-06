@@ -227,7 +227,7 @@
       }
       // 레이저
       for (const L of this.laserCols || []) {
-        const ph = g.Engine.laserPhase(s, L.x), on = ph < g.Engine.LASER_ON, warn = !on && g.Engine.LASER - ph < 30;
+        const ph = g.Engine.laserPhase(s, L.x), on = ph < g.Engine.laserOnLen(s), warn = !on && g.Engine.LASER - ph < 30;
         const cx = L.x * T + 16, y0 = L.y0 * T + 8, y1 = (L.y1 + 1) * T - 6;
         if (on) {
           x.fillStyle = th.laser; x.globalAlpha = 0.3 + Math.random() * 0.15; x.fillRect(cx - 6, y0, 12, y1 - y0);
@@ -270,7 +270,7 @@
         } else if (pl.c === 'T') {
           const on = s.timer > 0; x.fillStyle = '#3a3d46'; x.fillRect(px + 6, py + T - 5, T - 12, 5);
           x.fillStyle = on ? '#ff9f43' : '#ff4d4d'; rr(x, px + 9, py + T - (on ? 9 : 13), T - 18, on ? 4 : 8, 4); x.fill();
-          if (on) { x.strokeStyle = '#ffd166'; x.lineWidth = 3; x.beginPath(); x.arc(px + 16, py + 12, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * s.timer / g.Engine.TIMER); x.stroke(); x.lineWidth = 1; }
+          if (on) { x.strokeStyle = '#ffd166'; x.lineWidth = 3; x.beginPath(); x.arc(px + 16, py + 12, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, s.timer / (g.Engine.TIMER * (s.players.length >= 3 ? 1.6 : 1)))); x.stroke(); x.lineWidth = 1; }
         } else if (pl.c === 'Z') {
           x.fillStyle = '#3a3d46'; x.fillRect(px + 2, py + T - 4, T - 4, 4);
           x.fillStyle = s.red ? '#ff4d6d' : '#4d8dff'; rr(x, px + 5, py + T - 11, T - 10, 7, 3); x.fill();
