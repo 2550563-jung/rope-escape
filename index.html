@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14121f">
 <title>줄줄이 방탈출</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <div id="notice" hidden></div>
+<div id="toast" hidden></div>
 <div id="settings" class="modal" hidden><div class="card">
   <div class="head"><h2>⚙ 설정</h2><button id="setClose" class="ghost">닫기</button></div>
   <label class="vol">효과음 <input type="range" id="volSfx" min="0" max="100"><b id="volSfxVal"></b></label>
+  <label class="vol">배경음악 <input type="range" id="volMus" min="0" max="100"><b id="volMusVal"></b></label>
   <h3>캐릭터 색</h3><div id="colors"></div>
   <h3>키 설정</h3><table id="keytable"></table>
   <button id="keyReset" class="ghost">키 기본값으로</button>
@@ -34,6 +36,7 @@
     <h2>🎨 그래픽</h2>
     <div id="themes" class="row"></div>
     <div class="row"><button id="soundBtn" class="ghost"></button><button id="setBtn" class="ghost">⚙ 설정</button></div>
+    <button id="achBtn" class="ghost">🏆 업적</button>
   </div>
   <details class="card help">
     <summary>조작법</summary>
@@ -55,9 +58,15 @@
   <div id="rooms"></div>
 </section>
 
+<section id="ach" class="screen" hidden>
+  <div class="head"><button id="achBack" class="ghost">←</button><h2>🏆 업적</h2><span id="achCount"></span></div>
+  <div id="achList"></div>
+</section>
+
 <section id="select" class="screen wide" hidden>
   <div class="head"><button id="selBack" class="ghost">←</button><h2 id="selTitle"></h2><span id="selStars"></span></div>
-  <p class="mut">★ 탈출 · ★ 한 번도 안 죽기 · ★ 목표 시간 안에</p>
+  <button id="raceBtn" hidden>⚔ 경쟁 모드 (3판 2선승) — 줄 없이 먼저 탈출하면 승리</button>
+  <p class="mut">★ 탈출 · ★ 목표 시간 안에 (죽으면 시간 처음부터) · ★ 숨겨진 별 줍기</p>
   <div id="levels"></div>
 </section>
 
@@ -91,12 +100,13 @@
   </div>
 </section>
 
-<script src="js/vendor/peerjs.min.js?v=5"></script>
-<script src="js/levels.js?v=5"></script>
-<script src="js/levels-gen.js?v=5"></script>
-<script src="js/engine.js?v=5"></script>
-<script src="js/render.js?v=5"></script>
-<script src="js/audio.js?v=5"></script>
-<script src="js/main.js?v=5"></script>
+<script src="js/vendor/peerjs.min.js?v=6"></script>
+<script src="js/levels.js?v=6"></script>
+<script src="js/levels-gen.js?v=6"></script>
+<script src="js/stars.js?v=6"></script>
+<script src="js/engine.js?v=6"></script>
+<script src="js/render.js?v=6"></script>
+<script src="js/audio.js?v=6"></script>
+<script src="js/main.js?v=6"></script>
 </body>
 </html>

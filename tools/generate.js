@@ -8,7 +8,7 @@ const TARGET = 50, W = 30, H = 17;
 
 function rngFrom(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-function gen(seed, diff, coop) {
+function gen(seed, diff, coop, hell = false) {
   const rng = rngFrom(seed), ri = (a, b) => a + Math.floor(rng() * (b - a + 1)), pick = a => a[Math.floor(rng() * a.length)];
   const m = Array.from({ length: H }, () => Array(W).fill('.'));
   for (let x = 0; x < W; x++) { m[0][x] = '#'; m[16][x] = '#'; }
@@ -22,6 +22,8 @@ function gen(seed, diff, coop) {
   const flat = n => { for (let i = 0; i < n && x < 26; i++) col(x++, sy); };
   const types = ['pit', 'step', 'spike', 'crumble', 'mover', 'laser', 'spring', coop ? 'gate' : 'lever'];
   const weights = [3, 3, 2 + diff * 2, 1 + diff * 3, 1 + diff * 2, 1 + diff * 3, 1 + diff, 1.2];
+  if (hell) { types.push('ice', 'blink', 'orb', 'saw', 'conveyor', 'wind'); weights.push(2, 2.5, 2, 2.5, 2, 2); weights[0] = 1; weights[1] = 1.5; }
+  const saws = [];
   const choose = () => { let r = rng() * weights.reduce((a, b) => a + b); for (let i = 0; i < types.length; i++) if ((r -= weights[i]) < 0) return types[i]; return 'pit'; };
   let laser = false;
   let stuck = 0;
@@ -43,6 +45,7 @@ function gen(seed, diff, coop) {
       flat(ri(1, 2));
     } else if (t === 'crumble' && room >= 5) {
       const w = Math.min(room - 1, ri(3, 4 + Math.round(4 * diff)));
+      if (sy >= 15) { flat(1); continue; } // 바닥 높이에서는 무너져도 안전하므로 만들지 않음
       for (let i = 0; i < w; i++) { pit(x); m[sy][x] = 'C'; x++; }
       flat(ri(1, 2));
     } else if (t === 'mover' && room >= 7 && sy < 15) {
@@ -52,6 +55,21 @@ function gen(seed, diff, coop) {
       flat(2);
     } else if (t === 'laser' && room >= 4) {
       flat(1); for (let y = 1; y < sy; y++) m[y][x] = 'z'; col(x++, sy); flat(2); laser = true;
+    } else if (t === 'ice' && room >= 5) {
+      const n = ri(2, 3); for (let i = 0; i < n; i++) { col(x, sy); m[sy][x] = 'I'; x++; }
+      const w = Math.min(room - n - 1, ri(2, 3)); for (let i = 0; i < w; i++) pit(x++); flat(1);
+    } else if (t === 'blink' && room >= 7 && sy <= 13) {
+      const w = Math.min(room - 1, ri(4, 7)); for (let i = 0; i < w; i++) { pit(x); m[sy][x] = (Math.floor(i / 2) % 2) ? 'y' : 'Y'; x++; } flat(1);
+    } else if (t === 'orb' && room >= 8) {
+      const w = Math.min(room - 1, ri(6, 8)); m[sy - 2][x + Math.floor(w / 2)] = 'o'; for (let i = 0; i < w; i++) pit(x++); flat(1);
+    } else if (t === 'saw' && room >= 6) {
+      flat(1); saws.push({ x: x + 1, y: sy - 2, dx: 0, dy: -ri(3, 5), period: ri(90, 150), r: 14 }); flat(4);
+    } else if (t === 'conveyor' && room >= 6) {
+      const d = rng() < 0.5 ? ')' : '('; const n = ri(3, 5); for (let i = 0; i < n; i++) { col(x, sy); m[sy][x] = d; x++; }
+      const w = Math.min(room - n - 1, ri(2, 3)); for (let i = 0; i < w; i++) pit(x++); flat(1);
+    } else if (t === 'wind' && room >= 8) {
+      const w = Math.min(room - 1, ri(6, 8)); const dch = '>';
+      for (let i = 0; i < w; i++) { for (let y = Math.max(1, sy - 6); y < sy; y++) if (m[y][x] === '.') m[y][x] = dch; pit(x++); } flat(1);
     } else if (t === 'spring' && room >= 4 && sy >= 11) {
       col(x, sy); m[sy - 1][x] = 'S'; x++; flat(1); sy = Math.max(6, sy - ri(4, 6)); flat(2);
     } else if ((t === 'gate' || t === 'lever') && room >= 7) {
@@ -71,7 +89,7 @@ function gen(seed, diff, coop) {
     if (ky >= 2 && m[ky][kx] === '.' && m[ky + 1] && !['z', 'A', 'G'].includes(m[ky + 1][kx])) { m[ky][kx] = 'K'; break; }
   }
   if (!m.some(r => r.includes('K'))) return null;
-  return { rows: m.map(r => r.join('')), movers, laserShift: laser ? ri(10, 50) : 0, used: [...used] };
+  return { rows: m.map(r => r.join('')), movers, saws, laserShift: laser ? ri(10, 50) : 0, used: [...used] };
 }
 
 const HINTS = {
@@ -106,8 +124,11 @@ function build(coop) {
   });
 }
 
+if (require.main === module) {
 const out = { coop: build(true), solo: build(false) };
 fs.writeFileSync(path.join(__dirname, '../js/levels-gen.js'),
   '// tools/generate.js로 자동 생성된 맵 (모두 자동 탐색으로 클리어 확인됨)\n(function (g) {\n  const G = ' + JSON.stringify(out) +
   ';\n  g.LEVELS.coop.push(...G.coop); g.LEVELS.solo.push(...G.solo);\n})(typeof window !== \'undefined\' ? window : globalThis);\n');
 console.log(`완료: 협동 ${LEVELS.coop.length + out.coop.length}개, 혼자 ${LEVELS.solo.length + out.solo.length}개`);
+}
+module.exports = { gen };
