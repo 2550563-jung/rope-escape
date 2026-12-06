@@ -144,7 +144,9 @@
       : `<div class="row"><button data-a="retry" class="ghost">↺ 다시</button><button data-a="select" class="ghost">목록</button>${next ? '<button data-a="next" autofocus>다음 방 →</button>' : '<button data-a="select">🎉 모두 클리어!</button>'}</div>`;
     overlay(`<div class="res"><h2>방 탈출!</h2><div class="stars">${[0, 1, 2].map(i => `<span class="${i < st ? 'on' : ''}" style="animation-delay:${0.15 + i * 0.18}s">★</span>`).join('')}</div>
       <p>${fmt(s.time)} · 실패 ${s.deaths}회${best ? ' · <b>최고 기록!</b>' : ''}</p>
-      <ul class="goals">${goals.map(g => `<li class="${g[1] ? 'ok' : ''}">${g[1] ? '✔' : '✖'} ${esc(g[0])}</li>`).join('')}</ul>${ctrl}</div>`);
+      <ul class="goals">${goals.map(g => `<li class="${g[1] ? 'ok' : ''}">${g[1] ? '✔' : '✖'} ${esc(g[0])}</li>`).join('')}</ul>${ctrl}
+      ${level.custom ? '' : '<div id="rank" class="rank"><p class="mut">🏆 랭킹 불러오는 중...</p></div>'}</div>`);
+    if (!level.custom) submitAndShowRank();
     for (let i = 0; i < st; i++) setTimeout(() => Sfx.play('star', i), 200 + i * 180);
   }
   $('overlay').addEventListener('click', e => {
@@ -560,6 +562,29 @@
     const r = cv.getBoundingClientRect();
     placeMark(...R.toWorld(e.clientX - r.left, e.clientY - r.top, r));
   });
+
+  // ── 온라인 랭킹 (Supabase): 방별로 이름마다 가장 빠른 기록 ──
+  const SB = 'https://nkeeayhodmauifevmaga.supabase.co/rest/v1/', SBKEY = 'sb_publishable_u7M3MApb_n-h-5gAUe4rTg_fN2kj4yW';
+  const sbFetch = (path, opt = {}) => {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 7000);
+    return fetch(SB + path, { ...opt, signal: ctl.signal, headers: { apikey: SBKEY, Authorization: 'Bearer ' + SBKEY, 'Content-Type': 'application/json', ...(opt.headers || {}) } })
+      .then(r => { clearTimeout(t); if (!r.ok) throw new Error(r.status); return r.status === 204 || r.status === 201 ? null : r.json(); });
+  };
+  function rankName() {
+    if (mode === 'host') return (nick + '&' + (partnerName || '친구')).slice(0, 16);
+    if (mode === 'local') return (nick + ' 팀').slice(0, 16);
+    return nick.slice(0, 16);
+  }
+  async function submitAndShowRank() {
+    const lv = level, ln = listName(), me = rankName(), time = s.time, mine = mode !== 'guest';
+    const box = () => document.getElementById('rank');
+    try {
+      if (mine) await sbFetch('rope_scores', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ level_id: lv.id, mode: ln, name: me, time_ticks: time, deaths: s.deaths, star: !!s.hasStar }) }).catch(() => {});
+      const rows = await sbFetch(`rope_best?level_id=eq.${encodeURIComponent(lv.id)}&mode=eq.${ln}&order=time_ticks.asc,created_at.asc&limit=10&select=name,time_ticks,star`);
+      if (!box() || level !== lv) return;
+      box().innerHTML = `<b>🏆 이 방 랭킹</b><ol>${rows.map((r, i) => `<li class="${r.name === me ? 'me' : ''}"><span>${i + 1}</span><em>${esc(r.name)}${r.star ? ' ⭐' : ''}</em><b>${fmt(r.time_ticks)}</b></li>`).join('') || '<li>아직 기록이 없어요</li>'}</ol>`;
+    } catch (e) { if (box()) box().innerHTML = '<p class="mut">랭킹 서버에 연결하지 못했어요</p>'; }
+  }
 
   // ── 업적 ──
   let stats = store.get('stats', {}); if (!stats || typeof stats !== 'object') stats = {};

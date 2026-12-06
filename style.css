@@ -88,3 +88,6 @@ canvas{display:block;border-radius:10px;touch-action:none;max-width:100%}
 .ach.on{opacity:1;box-shadow:0 0 0 2px var(--gold) inset}.ach span{font-size:26px}.ach div{display:flex;flex-direction:column}.ach small{color:var(--mut)}
 #achCount{color:var(--gold);font-weight:700}
 .res .big{font-size:40px;font-weight:800;color:var(--gold)}
+
+.rank{background:var(--panel2);border-radius:12px;padding:8px 12px;text-align:left;max-height:190px;overflow:auto;font-size:14px}
+.rank ol{list-style:none;margin:6px 0 0;padding:0}.rank li{display:flex;gap:8px;padding:2px 0}.rank li span{width:20px;color:var(--mut)}.rank li em{flex:1;font-style:normal}.rank li.me{color:var(--gold);font-weight:700}
