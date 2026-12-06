@@ -254,19 +254,32 @@
   const NAME = { left: '왼쪽', right: '오른쪽', jump: '점프', hold: '끌어당기기' };
   let editPad = false, padSize = store.get('padSize', 1);
   const padKey = () => (innerHeight > innerWidth ? 'p' : 'l') + (mode === 'local' ? '2' : '1');
+  // 가로 화면: 버튼이 게임을 가리지 않게 양옆에 자리를 비워 둠
+  function sideW() {
+    const bw = 68 * padSize, two = mode === 'local', pull = mode !== 'solo' && !race && !party;
+    const L = 2 * bw + 28, R = two ? L : bw + 24;
+    return { L, R: two ? R : (pull || true) ? R : R, bw };
+  }
   function padDefaults() {
     const port = innerHeight > innerWidth, two = mode === 'local';
     // 좌우 버튼은 붙여서, 점프·끌어당기기는 위아래로 넉넉히 띄움 (버튼 크기에 맞춰 px로 계산)
     const W = innerWidth, H = innerHeight, bw = 68 * padSize, bh = 62 * padSize, X = px => (px / W) * 100, Y = px => (px / H) * 100;
+    if (!port) {
+      const { L, R } = sideW(), by = H - bh * 0.75, c1 = L / 2 - (bw + 8) / 2, c2 = L / 2 + (bw + 8) / 2;
+      if (!two) return { '0-left': [X(c1), Y(by)], '0-right': [X(c2), Y(by)], '0-jump': [X(W - R / 2), Y(by - bh * 1.9)], '0-hold': [X(W - R / 2), Y(by)] };
+      const ty = by - bh * 1.5;
+      return { '0-left': [X(c1), Y(by)], '0-right': [X(c2), Y(by)], '0-jump': [X(c1), Y(ty)], '0-hold': [X(c2), Y(ty)],
+        '1-left': [X(W - L + c1), Y(by)], '1-right': [X(W - L + c2), Y(by)], '1-jump': [X(W - L + c2), Y(ty)], '1-hold': [X(W - L + c1), Y(ty)] };
+    }
     if (!two) {
-      const by = port ? H - bh * 0.9 : H - bh * 1.0, lx = bw * 0.75 + 8;
+      const by = H - bh * 0.9, lx = bw * 0.75 + 8;
       return { '0-left': [X(lx), Y(by)], '0-right': [X(lx + bw + 8), Y(by)], '0-jump': [X(W - bw * 0.75 - 8), Y(by - bh * 1.9)], '0-hold': [X(W - bw * 0.75 - 8), Y(by)] };
     }
     const by = H - bh * 0.8, gap = bw + 6;
     return { '0-left': [X(bw * 0.6), Y(by)], '0-right': [X(bw * 0.6 + gap), Y(by)], '0-jump': [X(bw * 0.6 + gap * 2.2), Y(by - bh * 1.75)], '0-hold': [X(bw * 0.6 + gap * 2.2), Y(by)],
       '1-left': [X(W - bw * 0.6 - gap * 2.2), Y(by)], '1-right': [X(W - bw * 0.6 - gap * 1.2), Y(by)], '1-jump': [X(W - bw * 0.6), Y(by - bh * 1.75)], '1-hold': [X(W - bw * 0.6), Y(by)] };
   }
-  { const v = store.get('padV', 0); if (v < 2) { store.set('pad', {}); store.set('padV', 2); } } // 예전 기본 배치로 저장된 값은 새 기본값으로
+  { const v = store.get('padV', 0); if (v < 3) { store.set('pad', {}); store.set('padV', 3); } } // 예전 기본 배치로 저장된 값은 새 기본값으로
   const padPos = () => ({ ...padDefaults(), ...(store.get('pad', {})[padKey()] || {}) });
   function buildTouch() {
     const el = $('touch');
@@ -328,9 +341,11 @@
     if (screen !== 'game') return;
     const portrait = isTouch && innerHeight > innerWidth, land = isTouch && !portrait;
     document.body.classList.toggle('t-land', land); document.body.classList.toggle('t-port', portrait);
-    const bar = land ? 0 : $('bar').offsetHeight;
-    const aw = innerWidth - (isTouch ? 0 : 8), ah = Math.max(140, innerHeight - bar - (portrait ? Math.round(innerHeight * 0.24) : isTouch ? 0 : 8));
+    const bar = $('bar').offsetHeight, side = land ? sideW() : { L: 0, R: 0 };
+    const aw = innerWidth - (isTouch ? side.L + side.R : 8), ah = Math.max(140, innerHeight - bar - (portrait ? Math.round(innerHeight * 0.24) : isTouch ? 2 : 8));
     let w = Math.floor(Math.min(aw, ah * 960 / 544)), h = Math.floor(w * 544 / 960);
+    // 가로: 게임 화면을 버튼 사이 빈 곳 가운데로
+    $('stage').style.transform = land ? `translateX(${Math.round(side.L + (aw - w) / 2 - (innerWidth - w) / 2)}px)` : '';
     // 세로 화면: 위아래로 키우고 카메라가 캐릭터를 따라감
     if (portrait) { w = Math.floor(aw); h = Math.floor(Math.min(ah, w * 1.35)); }
     R.setView(portrait ? 544 * w / h : 960);

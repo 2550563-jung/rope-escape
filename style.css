@@ -95,13 +95,13 @@ canvas{display:block;border-radius:10px;touch-action:none;max-width:100%}
 #touch.edit>button{border-style:dashed;border-color:#ffd166;animation:pulse 1.2s infinite}
 .padbar{position:fixed;top:8px;left:50%;transform:translateX(-50%);pointer-events:auto;display:flex;gap:8px;align-items:center;background:rgba(20,18,31,.9);padding:8px 10px;border-radius:12px;font-size:13px}
 .padbar input{width:90px;padding:0}.padbar button{padding:6px 10px;font-size:13px}
-body.t-land #bar{position:fixed;top:4px;left:4px;right:4px;z-index:7;padding:0;gap:4px;pointer-events:none;justify-content:space-between}
-body.t-land #bar>*{pointer-events:auto}body.t-land #bar button{padding:5px 9px;font-size:13px;background:rgba(44,39,72,.75)}
-body.t-land #bar .t,body.t-land #bar .m{background:rgba(20,18,31,.6);padding:3px 8px;border-radius:8px;font-size:12px}
-body.t-land #game{justify-content:center}
+body.t-land #bar{padding:2px 6px;gap:4px;flex-wrap:nowrap;overflow:hidden}
+body.t-land #bar button{padding:3px 9px;font-size:13px}
+body.t-land #bar .t,body.t-land #bar .m{font-size:12px;white-space:nowrap}
+body.t-land #game{justify-content:flex-start}
 body.touch canvas{border-radius:0}
 body.t-port #stage::after{content:"📱 가로로 돌리면 화면이 커져요";display:block;color:var(--mut);font-size:12px;text-align:center;margin-top:4px}
 body.ov #touch>button{display:none}
 body.t-land #bar{justify-content:flex-start}body.t-land #gHint{margin-left:auto}
-body.t-land #hint{top:40px}
+body.t-land #hint{top:6px}
 #acBody{display:flex;flex-direction:column;gap:8px}#acBody input{text-transform:none;letter-spacing:0;text-align:left}#acBody p{margin:0}
