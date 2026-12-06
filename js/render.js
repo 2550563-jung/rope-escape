@@ -26,8 +26,8 @@
     constructor(cv) { this.cv = cv; this.ctx = cv.getContext('2d'); this.k = 1; this.theme = 'pixel'; this.reset(); }
     static get themes() { return THEMES; }
     get th() { return THEMES[this.theme]; }
-    pc(i) { return (this.colors && this.colors[i]) || this.th.p[i] || '#ffffff'; }
-    plo(i) { return this.colors && this.colors[i] ? shade(this.colors[i], -0.4) : this.th.pLo[i] || '#333333'; }
+    pc(i) { return (this.colors && this.colors[i]) || this.th.p[i] || ['#4aa3ff', '#ff8fc8', '#7bd88f', '#ffd166'][i] || '#ffffff'; }
+    plo(i) { return (this.colors && this.colors[i]) || !this.th.pLo[i] ? shade(this.pc(i), -0.4) : this.th.pLo[i]; }
     setColors(c) { this.colors = c; }
     mark(x, y, i) { this.marks = (this.marks || []).filter(m => this.frame - m.t < 150).slice(-5); this.marks.push({ x, y, i, t: this.frame }); }
     reset() { this.marks = []; this.parts = []; this.anim = []; this.springT = {}; this.shake = 0; this.flash = 0; this.frame = 0; }
@@ -316,10 +316,10 @@
         x.fillStyle = '#b8860b'; x.beginPath(); x.arc(kx - 6, ky, 2.2, 0, 7); x.fill(); x.lineWidth = 1;
       }
       // 줄
-      if (s.players.length === 2 && !s.race && !(s.dying && s.dying < 34)) {
-        const [a, b] = s.players, ax = a.x + 11, ay = a.y + 15, bx = b.x + 11, by = b.y + 15;
-        const d = Math.hypot(bx - ax, by - ay), sag = Math.max(0, s.rope - d) * 0.45, mx = (ax + bx) / 2, my = (ay + by) / 2 + sag;
-        const taut = d >= s.rope - 2;
+      if (s.players.length >= 2 && !s.race && !(s.dying && s.dying < 34)) for (let j = 0; j < s.players.length - 1; j++) {
+        const a = s.players[j], b = s.players[j + 1], len = (s.ropes && s.ropes[j]) || s.rope, ax = a.x + 11, ay = a.y + 15, bx = b.x + 11, by = b.y + 15;
+        const d = Math.hypot(bx - ax, by - ay), sag = Math.max(0, len - d) * 0.45, mx = (ax + bx) / 2, my = (ay + by) / 2 + sag;
+        const taut = d >= len - 2;
         if (this.theme === 'pixel') {
           const n = Math.max(8, Math.ceil(d / 6));
           for (let q = 0; q <= n; q++) { const u = q / n, px = (1 - u) * (1 - u) * ax + 2 * u * (1 - u) * mx + u * u * bx, py = (1 - u) * (1 - u) * ay + 2 * u * (1 - u) * my + u * u * by;
