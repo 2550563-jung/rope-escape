@@ -104,7 +104,7 @@ with sync_playwright() as p:
     if h2.locator('[data-a=select]').count(): h2.click('[data-a=select]')
     h2.wait_for_timeout(300); h2.click('#partyBtn'); g2.wait_for_timeout(900)
     check('파티 모드: 친구 화면도 미니게임: ' + g2.text_content('#gTitle'), g2.text_content('#gTitle').startswith('🎉') and g2.evaluate('__game.s.mini') == h2.evaluate('__game.s.mini'))
-    h2.evaluate("() => { const s = __game.s; s.left = 1; if (s.mini === 'survive') s.players[0].y = 700; if (s.mini === 'tug') s.tug = 99; if (s.mini === 'coins' || s.mini === 'crown') s.score = [1, 700]; if (s.mini === 'climb') { const p = s.players[1]; p.x = s.door.x*32+5; p.y = s.door.y*32+4; } if (s.mini === 'bomb') s.bomb = 0; }")
+    h2.evaluate("() => { const s = __game.s; if (s.mini !== 'climb') s.left = 1; if (s.mini === 'survive') s.players[0].y = 700; if (s.mini === 'tug') s.tug = 99; if (s.mini === 'coins' || s.mini === 'crown') s.score = [1, 700]; if (s.mini === 'climb') { const p = s.players[1]; p.x = s.door.x*32+5; p.y = s.door.y*32+4; } if (s.mini === 'bomb') s.bomb = 0; }")
     g2.wait_for_timeout(2000)
     check('친구가 이긴 판: 친구 화면 "나 승리" + 점수 0:1: ' + (g2.text_content('.res') if g2.locator('.res').count() else '-')[:30], g2.locator('.res').count() == 1 and '나 승리' in g2.text_content('.res h2') and '0 : 1' in g2.text_content('.res .big'))
     b.close()
