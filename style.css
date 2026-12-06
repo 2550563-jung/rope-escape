@@ -45,22 +45,8 @@ canvas{display:block;border-radius:10px;touch-action:none;max-width:100%}
 @keyframes star{from{transform:scale(2.2) rotate(-30deg);opacity:0}}
 #notice{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:#3b2a1a;color:#ffd9a8;padding:8px 10px 8px 14px;border-radius:12px;z-index:9;display:flex;gap:10px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.4);max-width:94vw;font-size:14px}
 #notice button{padding:6px 10px;background:#6b4a2a}
-#touch{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;padding:8px;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
-#touch .tg{display:flex;gap:8px;pointer-events:auto;align-items:center}
-#touch button{width:70px;height:62px;border-radius:16px;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.35);font-size:17px;padding:0;touch-action:none;-webkit-user-select:none;user-select:none}
-#touch button.on{background:rgba(255,255,255,.5)}
-#touch em{font-style:normal;font-weight:700;font-size:12px;opacity:.8}
-#touch.two .tg{gap:4px}#touch.two button{width:46px;height:48px;font-size:13px}
-#stage.portrait #touch{position:static;padding:12px 4px}
-#stage.portrait #touch button{width:80px;height:70px}
-#stage.portrait #touch.two button{width:44px;height:56px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}#hint{opacity:1}}
 .res .row button{white-space:nowrap}
-#stage.side #touch{left:-122px;right:-122px;padding:0;align-items:flex-end}
-#stage.side #touch .tg{display:grid;grid-template-columns:54px 54px;gap:8px}
-#stage.side #touch em{grid-column:1/-1;text-align:center}
-#stage.side #touch button,#stage.side #touch.two button{width:54px;height:58px;font-size:14px}
-#stage.portrait::after{content:"📱 가로로 돌리면 화면이 커져요";display:block;color:var(--mut);font-size:13px;text-align:center}
 
 .modal{position:fixed;inset:0;background:rgba(5,4,12,.7);z-index:20;display:flex;align-items:center;justify-content:center;padding:12px}
 .modal .card{width:min(440px,100%);max-height:94vh;overflow:auto;text-align:left}
@@ -98,3 +84,23 @@ canvas{display:block;border-radius:10px;touch-action:none;max-width:100%}
 #eCodeBox{width:100%;min-height:60px;background:var(--panel2);color:#fff;border:0;border-radius:10px;padding:8px;font:12px monospace}
 #ePal{display:flex;flex-direction:column;gap:6px;text-align:left}.pg small{color:var(--mut)}.pg div{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
 .pt{display:flex;gap:5px;align-items:center;padding:6px 8px;background:var(--panel2);font-size:12px;font-weight:500}.pt code{font:bold 14px monospace;color:var(--gold);min-width:12px}.pt.on{background:var(--acc);box-shadow:0 0 0 2px #fff inset}
+
+/* 휴대폰 버튼: 화면 위에 떠 있음 */
+#touch{position:fixed;inset:0;pointer-events:none;z-index:8;touch-action:none;user-select:none;-webkit-user-select:none;--pad:1}
+#touch>button{position:absolute;transform:translate(-50%,-50%);width:calc(68px*var(--pad));height:calc(62px*var(--pad));padding:0;border-radius:18px;background:rgba(255,255,255,.15);border:2px solid rgba(255,255,255,.4);color:#fff;pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center;-webkit-user-select:none;user-select:none;backdrop-filter:blur(2px)}
+#touch>button svg{width:56%;height:56%}
+#touch>button em{position:absolute;top:2px;left:6px;font-style:normal;font-size:10px;opacity:.8}
+#touch>button.on{background:rgba(255,255,255,.5);transform:translate(-50%,-50%) scale(.94)}
+#touch>button.k-jump{background:rgba(122,167,255,.28)}#touch>button.k-hold{background:rgba(255,209,102,.24)}
+#touch.edit>button{border-style:dashed;border-color:#ffd166;animation:pulse 1.2s infinite}
+.padbar{position:fixed;top:8px;left:50%;transform:translateX(-50%);pointer-events:auto;display:flex;gap:8px;align-items:center;background:rgba(20,18,31,.9);padding:8px 10px;border-radius:12px;font-size:13px}
+.padbar input{width:90px;padding:0}.padbar button{padding:6px 10px;font-size:13px}
+body.t-land #bar{position:fixed;top:4px;left:4px;right:4px;z-index:7;padding:0;gap:4px;pointer-events:none;justify-content:space-between}
+body.t-land #bar>*{pointer-events:auto}body.t-land #bar button{padding:5px 9px;font-size:13px;background:rgba(44,39,72,.75)}
+body.t-land #bar .t,body.t-land #bar .m{background:rgba(20,18,31,.6);padding:3px 8px;border-radius:8px;font-size:12px}
+body.t-land #game{justify-content:center}
+body.touch canvas{border-radius:0}
+body.t-port #stage::after{content:"📱 가로로 돌리면 화면이 커져요";display:block;color:var(--mut);font-size:12px;text-align:center;margin-top:4px}
+body.ov #touch>button{display:none}
+body.t-land #bar{justify-content:flex-start}body.t-land #gHint{margin-left:auto}
+body.t-land #hint{top:40px}

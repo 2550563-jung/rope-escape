@@ -54,9 +54,9 @@
   function showScreen(name) {
     screen = name;
     for (const id of ['menu', 'select', 'wait', 'game', 'lobby', 'ach', 'editor']) $(id).hidden = id !== name;
-    if (name === 'game') { requestAnimationFrame(fit); Music.start(theme); } else Music.stop();
+    if (name === 'game') { requestAnimationFrame(fit); Music.start(theme); } else { Music.stop(); editPad = false; $('touch').hidden = true; document.body.classList.remove('t-land', 't-port'); }
   }
-  function overlay(html) { const o = $('overlay'); o.hidden = !html; o.innerHTML = html || ''; }
+  function overlay(html) { const o = $('overlay'); o.hidden = !html; o.innerHTML = html || ''; document.body.classList.toggle('ov', !!html); }
   function notice(msg, actions = []) {
     const n = $('notice');
     if (!msg) { n.hidden = true; n.innerHTML = ''; return; }
@@ -174,6 +174,7 @@
     if (b.dataset.a === 'resume') setPause(false);
     else if (b.dataset.a === 'hint') { setPause(false); showHint(); }
     else if (b.dataset.a === 'settings') openSettings();
+    else if (b.dataset.a === 'pad') openPadEdit();
     else if (b.dataset.a === 'raceAgain') startRace();
     else if (b.dataset.a === 'speedAgain') { overlay(null); startSpeed(b.dataset.tier); }
     else if (b.dataset.a === 'retry') retry();
@@ -186,8 +187,7 @@
     if (!v) return overlay(null);
     const online = mode === 'host' || mode === 'guest';
     overlay(`<div class="res pause"><h2>일시정지</h2>${online ? '<p class="mut">온라인에서는 게임이 멈추지 않아요</p>' : ''}
-      <button data-a="resume">▶ 계속 (Esc)</button><button data-a="retry" class="ghost">↺ 처음부터 (R)</button>
-      <button data-a="hint" class="ghost">💡 힌트 보기 (H)</button><button data-a="settings" class="ghost">⚙ 설정</button>
+      <button data-a="resume">▶ 계속 (Esc)</button><button data-a="hint" class="ghost">💡 힌트 보기 (H)</button><button data-a="settings" class="ghost">⚙ 설정</button>${isTouch ? '<button data-a="pad" class="ghost">🎮 버튼 위치 조정</button>' : ''}
       <button data-a="select" class="ghost">${mode === 'guest' ? '나가기' : '☰ 방 목록'}</button></div>`);
   }
   function backFromGame() {
@@ -228,7 +228,6 @@
     if (screen === 'game' && (e.code.startsWith('Arrow') || e.code === 'Space')) e.preventDefault();
     if (e.repeat) return;
     if (screen === 'game') {
-      if (e.code === 'KeyR') retry();
       if (e.code === 'Escape' || e.code === 'KeyP') { if (resultShown) backFromGame(); else setPause(!paused); }
       if (e.code === 'KeyH') showHint();
       if (e.code === 'KeyQ' && s && s.players[myIdx()]) { const p = s.players[myIdx()]; placeMark(p.x + 11, p.y - 10); }
@@ -242,48 +241,90 @@
   addEventListener('blur', clearInput);
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
 
-  // 터치 버튼: 여러 손가락 동시 입력, ◀▶ 사이는 미끄러지며 바꿀 수 있음
+  // 터치 버튼: 화면 위에 떠 있고, 위치를 끌어서 바꿀 수 있음. 여러 손가락 동시 입력, ◀▶ 사이는 미끄러지며 바꿈
   const ptr = new Map();
-  const LABEL = { left: '◀', right: '▶', jump: '점프', hold: '버티기' };
+  const ICON = {
+    left: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    right: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    jump: '<svg viewBox="0 0 24 24"><path d="M12 3v12M6 9l6-6 6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 20h14" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".55"/></svg>',
+    hold: '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 7.5V21M7 11h10M4 15c1 4 4 6 8 6s7-2 8-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>',
+  };
+  const NAME = { left: '왼쪽', right: '오른쪽', jump: '점프', hold: '버티기' };
+  let editPad = false, padSize = store.get('padSize', 1);
+  const padKey = () => (innerHeight > innerWidth ? 'p' : 'l') + (mode === 'local' ? '2' : '1');
+  function padDefaults() {
+    const port = innerHeight > innerWidth, two = mode === 'local';
+    if (!two) return port ? { '0-left': [14, 86], '0-right': [36, 86], '0-jump': [84, 79], '0-hold': [84, 93] }
+      : { '0-left': [7, 80], '0-right': [19, 80], '0-jump': [92, 64], '0-hold': [92, 86] };
+    return port ? { '0-left': [9, 88], '0-right': [25, 88], '0-jump': [40, 81], '0-hold': [40, 94], '1-left': [60, 88], '1-right': [76, 88], '1-jump': [92, 81], '1-hold': [92, 94] }
+      : { '0-left': [5, 84], '0-right': [14, 84], '0-jump': [23, 70], '0-hold': [23, 89], '1-left': [77, 84], '1-right': [86, 84], '1-jump': [95, 70], '1-hold': [95, 89] };
+  }
+  const padPos = () => ({ ...padDefaults(), ...(store.get('pad', {})[padKey()] || {}) });
   function buildTouch() {
     const el = $('touch');
-    if (!isTouch) { el.hidden = true; return; }
-    el.hidden = false;
-    const groups = mode === 'local' ? [[0, ['left', 'right', 'hold', 'jump']], [1, ['left', 'right', 'hold', 'jump']]] : [[0, ['left', 'right']], [0, ['hold', 'jump']]];
-    el.className = mode === 'local' ? 'two' : 'one';
-    el.innerHTML = groups.map(([p, ks], gi) => `<div class="tg" data-g="${gi}">${mode === 'local' ? `<em>${p + 1}P</em>` : ''}${ks.map(k => `<button data-p="${p}" data-k="${k}" class="k-${k}">${LABEL[k]}</button>`).join('')}</div>`).join('');
+    document.body.classList.toggle('touch', isTouch);
+    if (!isTouch || screen !== 'game') { el.hidden = true; return; }
+    el.hidden = false; el.classList.toggle('edit', editPad);
+    const pos = padPos(), players = mode === 'local' ? [0, 1] : [0];
+    el.style.setProperty('--pad', padSize);
+    el.innerHTML = players.flatMap(p => ['left', 'right', 'jump', 'hold'].map(k => {
+      const [x, y] = pos[p + '-' + k];
+      return `<button data-p="${p}" data-k="${k}" class="k-${k} p${p}" style="left:${x}%;top:${y}%" aria-label="${p + 1}P ${NAME[k]}">${ICON[k]}${mode === 'local' ? `<em>${p + 1}P</em>` : ''}</button>`;
+    })).join('') + (editPad ? `<div class="padbar"><span>버튼을 끌어서 옮기세요</span><input type="range" id="padSize" min="70" max="140" value="${Math.round(padSize * 100)}" aria-label="버튼 크기"><button id="padReset">기본값</button><button id="padDone">완료</button></div>` : '');
+    if (editPad) {
+      $('padDone').onclick = () => { editPad = false; buildTouch(); if (paused) setPause(true); };
+      $('padReset').onclick = () => { const all = store.get('pad', {}); delete all[padKey()]; store.set('pad', all); buildTouch(); };
+      $('padSize').oninput = e => { padSize = e.target.value / 100; store.set('padSize', padSize); el.style.setProperty('--pad', padSize); };
+    }
     fit();
   }
+  function openPadEdit() { editPad = true; overlay(null); buildTouch(); }
   const press = (v, d) => { tCount[v.p][v.k] = Math.max(0, (tCount[v.p][v.k] || 0) + d); v.el.classList.toggle('on', tCount[v.p][v.k] > 0); };
   const touchEl = $('touch');
   touchEl.addEventListener('pointerdown', e => {
     const b = e.target.closest('[data-k]'); if (!b) return;
     e.preventDefault(); Sfx.ensure();
     try { b.setPointerCapture(e.pointerId); } catch (x) {}
+    if (editPad) { ptr.set(e.pointerId, { drag: b }); b.classList.add('on'); return; }
     const v = { p: +b.dataset.p, k: b.dataset.k, el: b }; ptr.set(e.pointerId, v); press(v, 1);
   });
   touchEl.addEventListener('pointermove', e => {
-    const v = ptr.get(e.pointerId); if (!v || (v.k !== 'left' && v.k !== 'right')) return;
+    const v = ptr.get(e.pointerId); if (!v) return;
+    if (v.drag) { // 위치 조정
+      const x = Math.max(3, Math.min(97, e.clientX / innerWidth * 100)), y = Math.max(5, Math.min(97, e.clientY / innerHeight * 100));
+      v.drag.style.left = x + '%'; v.drag.style.top = y + '%'; v.pos = [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+      return;
+    }
+    if (v.k !== 'left' && v.k !== 'right') return;
     const hit = document.elementFromPoint(e.clientX, e.clientY), b = hit && hit.closest && hit.closest('[data-k]');
     if (b && b !== v.el && +b.dataset.p === v.p && (b.dataset.k === 'left' || b.dataset.k === 'right')) { press(v, -1); v.k = b.dataset.k; v.el = b; press(v, 1); }
   });
-  const release = e => { const v = ptr.get(e.pointerId); if (v) { press(v, -1); ptr.delete(e.pointerId); } };
+  const release = e => {
+    const v = ptr.get(e.pointerId); if (!v) return;
+    ptr.delete(e.pointerId);
+    if (v.drag) {
+      v.drag.classList.remove('on');
+      if (v.pos) { const all = store.get('pad', {}), k = padKey(); all[k] = { ...(all[k] || {}), [v.drag.dataset.p + '-' + v.drag.dataset.k]: v.pos }; store.set('pad', all); }
+      return;
+    }
+    press(v, -1);
+  };
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => touchEl.addEventListener(n, release));
   touchEl.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('touchstart', () => { if (!isTouch) { isTouch = true; if (screen === 'game') buildTouch(); $('gFull').hidden = !document.fullscreenEnabled; } }, { passive: true });
 
-  // ── 화면 크기 ──
+  // ── 화면 크기: 휴대폰은 버튼이 화면 위에 떠 있어서 게임 화면을 최대한 크게 ──
   function fit() {
     if (screen !== 'game') return;
-    const bar = $('bar').offsetHeight, portrait = isTouch && innerHeight > innerWidth, side = isTouch && !portrait && innerWidth > 560;
-    const touchH = portrait ? $('touch').offsetHeight + 40 : 0;
-    const aw = innerWidth - (side ? 244 : 8), ah = Math.max(140, innerHeight - bar - touchH - 10);
+    const portrait = isTouch && innerHeight > innerWidth, land = isTouch && !portrait;
+    document.body.classList.toggle('t-land', land); document.body.classList.toggle('t-port', portrait);
+    const bar = land ? 0 : $('bar').offsetHeight;
+    const aw = innerWidth - (isTouch ? 0 : 8), ah = Math.max(140, innerHeight - bar - (portrait ? Math.round(innerHeight * 0.24) : isTouch ? 0 : 8));
     let w = Math.floor(Math.min(aw, ah * 960 / 544)), h = Math.floor(w * 544 / 960);
-    // 세로 화면: 화면을 위아래로 키우고 카메라가 캐릭터를 따라감
-    if (portrait) { w = Math.floor(aw); h = Math.floor(Math.min(ah, w * 1.15)); }
+    // 세로 화면: 위아래로 키우고 카메라가 캐릭터를 따라감
+    if (portrait) { w = Math.floor(aw); h = Math.floor(Math.min(ah, w * 1.35)); }
     R.setView(portrait ? 544 * w / h : 960);
     cv.style.width = w + 'px'; cv.style.height = h + 'px';
-    $('stage').classList.toggle('portrait', portrait); $('stage').classList.toggle('side', side);
     R.resize(w, h, Math.min(window.devicePixelRatio || 1, 2));
   }
   addEventListener('resize', fit);
@@ -295,7 +336,7 @@
   function toggleSound() { Sfx.toggle(); renderThemes(); }
   $('soundBtn').onclick = toggleSound; $('gMute').onclick = toggleSound;
   $('gTheme').onclick = () => { const ks = Object.keys(Renderer.themes); setTheme(ks[(ks.indexOf(theme) + 1) % ks.length]); };
-  $('gBack').onclick = () => (resultShown ? backFromGame() : setPause(!paused)); $('gRetry').onclick = retry; $('gHint').onclick = showHint;
+  $('gBack').onclick = () => (resultShown ? backFromGame() : setPause(!paused)); $('gHint').onclick = showHint;
   $('setBtn').onclick = openSettings; $('setClose').onclick = closeSettings;
   $('selBack').onclick = () => leave();
   $('levels').addEventListener('click', e => { const b = e.target.closest('[data-lv]'); if (b && !b.disabled) startLevel(+b.dataset.lv); });
