@@ -77,7 +77,6 @@
   function openSelect() {
     showScreen('select'); overlay(null);
     $('raceBtn').hidden = $('partyBtn').hidden = !(mode === 'local' || (mode === 'host' && liveGuests().length === 1));
-    $('partyRow').hidden = mode !== 'local'; renderParty();
     $('netInfo').hidden = mode !== 'host'; if (mode === 'host') $('netInfo').textContent = `👥 지금 ${1 + liveGuests().length}명 · 최대 4명까지 같이 해요 (경쟁·파티 모드는 2명일 때만)`;
     fromEditor = false;
     $('selTitle').textContent = mode === 'solo' ? '혼자 하기' : mode === 'local' ? '둘이서 (한 기기)' : '온라인 — 방 고르기';
@@ -121,7 +120,7 @@
     }
     race = null; speed = null; customLevel = lv; enterLevel(lv, 0); if (mode === 'host') send({ t: 'lvl', code: Editor ? lvCode(lv) : '' }); }
   function enterLevel(lv, i) {
-    index = i; level = lv.custom ? soloize(lv) : lv; s = Engine.load(level, { players: mode === 'host' ? assignPlayers() : mode === 'local' ? partySize : undefined }); R.setLevel(s);
+    index = i; level = lv.custom ? soloize(lv) : lv; s = Engine.load(level, { players: mode === 'host' ? assignPlayers() : undefined }); R.setLevel(s);
     resultShown = false; wonTick = 0; paused = false; overlay(null); showScreen('game'); applyColors(); tipAt = -1;
     buildTouch(); showHint(); Sfx.ensure(); Sfx.play('click');
     if (mode === 'host') sendSnap();
@@ -202,17 +201,10 @@
     openSelect();
   }
 
-  // ── 한 기기 인원 (2~4명, 협동 방만) ──
-  let partySize = Math.max(2, Math.min(4, store.get('partySize', 2) | 0));
-  function renderParty() { $('partyRow').innerHTML = '<span>인원</span>' + [2, 3, 4].map(n => `<button data-psize="${n}" class="${n === partySize ? 'on' : 'ghost'}">${n}명</button>`).join(''); }
-  $('partyRow').onclick = e => { const b = e.target.closest('[data-psize]'); if (b) { partySize = +b.dataset.psize; store.set('partySize', partySize); renderParty(); } };
-
   // ── 입력 ──
   const keys = {};
   const P1 = { left: 'KeyA', right: 'KeyD', jump: 'KeyW', hold: 'KeyS' };
   const P2 = { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', hold: 'ArrowDown' };
-  const P3 = { left: 'KeyJ', right: 'KeyL', jump: 'KeyI', hold: 'KeyK' };
-  const P4 = { left: 'Numpad4', right: 'Numpad6', jump: 'Numpad8', hold: 'Numpad5' };
   const KS = ['left', 'right', 'jump', 'hold'];
   const DEF_KEYS = { p1: { ...P1 }, p2: { ...P2 } };
   { const k = store.get('keys', null); if (k && k.p1 && k.p2) { Object.assign(P1, k.p1); Object.assign(P2, k.p2); } }
@@ -746,7 +738,6 @@
   };
   function rankName() {
     if (mode === 'host') return netNames.filter(Boolean).join('&').slice(0, 16);
-    if (mode === 'local' && s && s.players.length > 2) return (nick + ` 외 ${s.players.length - 1}명`).slice(0, 16);
     if (mode === 'local') return (nick + ' 팀').slice(0, 16);
     return nick.slice(0, 16);
   }
@@ -992,7 +983,7 @@
     if (paused && (mode === 'solo' || mode === 'local')) return;
     if (mode === 'guest') { if (tick % 2 === 0) send({ t: 'i', k: pack(myInput()) }); R.tick(s); return; }
     if (!netPaused() && !resultShown && !s.won) {
-      const inp = mode === 'local' ? [or(read(P1), touchState(0), pad(0)), or(read(P2), touchState(1), pad(1)), or(read(P3), pad(2)), or(read(P4), pad(3))]
+      const inp = mode === 'local' ? [or(read(P1), touchState(0), pad(0)), or(read(P2), touchState(1), pad(1))]
         : mode === 'solo' ? [myInput()] : [myInput(), ...s.players.slice(1).map((_, k) => (guests.find(g => g.pidx === k + 1) || {}).input || {})];
       Engine.step(s, inp);
       for (const e of s.ev) { fx(e); if (mode === 'host') pending.push(e); }
@@ -1007,7 +998,7 @@
   let barCache = '';
   function updateBar() {
     const ppl = mode === 'host' ? 1 + liveGuests().length : netNames.filter(Boolean).length;
-    const net = mode === 'host' || mode === 'guest' ? (online() ? `📶 ${pingMs}ms · ${ppl > 2 ? '👥 ' + ppl + '명' : (mode === 'host' ? netNames[1] || '' : partnerName)}` : '📵') : mode === 'local' && s.players.length > 2 ? `👥 ${s.players.length}명` : '';
+    const net = mode === 'host' || mode === 'guest' ? (online() ? `📶 ${pingMs}ms · ${ppl > 2 ? '👥 ' + ppl + '명' : (mode === 'host' ? netNames[1] || '' : partnerName)}` : '📵') : '';
     const txt = [`${index + 1}. ${level.name}`, party ? party.round + ':' + party.score.join() : '', fmt(s.time), speed ? speed.ticks : 0, race ? race.score.join() + race.round : '', `💀 ${s.deaths}`, net, s.hasStar].join('|');
     if (txt === barCache) return; barCache = txt;
     $('gTitle').textContent = party ? `🎉 ${party.round}/${ROUNDS} · ${level.name} · ${party.score[0]} : ${party.score[1]}` : race ? `⚔ ${race.round}판 · ${race.score[0]} : ${race.score[1]}` : `${index + 1}. ${level.name}`;
