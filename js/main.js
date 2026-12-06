@@ -15,7 +15,7 @@
   const calcStars = (lv, time, gotStar) => 1 + (time <= lv.par * 60 ? 1 : 0) + (gotStar ? 1 : 0);
 
   const cv = $('cv'), R = new Renderer(cv);
-  let theme = store.get('theme', 'pixel'); R.setTheme(theme);
+  let theme = store.get('theme', 'dungeon'); R.setTheme(theme);
   let progress = store.get('progress', null);
   if (!progress || typeof progress !== 'object') progress = {};
   progress.solo = progress.solo || {}; progress.coop = progress.coop || {};
@@ -600,7 +600,7 @@
     const lv = level, ln = listName(), me = rankName(), time = s.time, mine = mode !== 'guest';
     const box = () => document.getElementById('rank');
     try {
-      if (mine) await sbFetch('rope_scores', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ level_id: lv.id, mode: ln, name: me, time_ticks: time, deaths: s.deaths, star: !!s.hasStar }) }).catch(() => {});
+      if (mine && time >= 30) await sbFetch('rope_scores', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ level_id: lv.id, mode: ln, name: me, time_ticks: time, deaths: s.deaths, star: !!s.hasStar }) }).catch(() => {});
       const rows = await sbFetch(`rope_best?level_id=eq.${encodeURIComponent(lv.id)}&mode=eq.${ln}&order=time_ticks.asc,created_at.asc&limit=10&select=name,time_ticks,star`);
       if (!box() || level !== lv) return;
       box().innerHTML = `<b>🏆 이 방 랭킹</b><ol>${rows.map((r, i) => `<li class="${r.name === me ? 'me' : ''}"><span>${i + 1}</span><em>${esc(r.name)}${r.star ? ' ⭐' : ''}</em><b>${fmt(r.time_ticks)}</b></li>`).join('') || '<li>아직 기록이 없어요</li>'}</ol>`;
