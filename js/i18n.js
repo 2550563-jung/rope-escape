@@ -124,6 +124,13 @@
     '두 색 블록이 번갈아 나타나요': 'The two colors of blocks take turns', '공중에서 구슬에 닿으면 한 번 더 점프해요': 'Touch an orb in the air to jump again', '바람을 타면 멀리 날아가요': 'The wind carries you far',
     '바닥의 가시를 뛰어넘어요': 'Jump over the floor spikes', '높은 곳은 친구 머리를 밟거나 버티기로 끌어올려요': 'Reach high places from your friend\'s head, or reel them up with Hold', '구덩이는 점프로 건너요': 'Jump across the pits',
     '조각': 'Pieces',
+    '👤 계정 (기록 동기화)': '👤 Account (sync)', '👤 계정': '👤 Account', '다른 기기에서 같은 아이디로 로그인하면 기록을 이어서 할 수 있어요': 'Log in with the same ID on another device to continue your progress',
+    '아이디 (영어·숫자 3~16자)': 'ID (3-16 letters/numbers)', '비밀번호 (4자 이상)': 'Password (4+ characters)', '로그인': 'Log in', '가입하기': 'Sign up', '로그아웃': 'Log out', '☁ 지금 저장': '☁ Save now',
+    '아이디는 영어 소문자·숫자·_ 3~16자예요': 'IDs are 3-16 lowercase letters, numbers or _', '비밀번호는 4자 이상이에요': 'Passwords need 4+ characters', '가입하는 중...': 'Signing up...', '로그인하는 중...': 'Logging in...',
+    '이미 있는 아이디예요': 'That ID is taken', '아이디나 비밀번호가 틀렸어요': 'Wrong ID or password', '너무 많이 틀렸어요. 10분 뒤에 다시 해 주세요': 'Too many tries. Try again in 10 minutes',
+    '아이디 모양이 맞지 않아요': 'Invalid ID', '비밀번호 길이가 맞지 않아요': 'Invalid password length', '잠시 후 다시 해 주세요': 'Please try again later', '서버에 연결하지 못했어요': 'Could not reach the server',
+    '저장하는 중...': 'Saving...', '로그아웃했어요 · 이 기기의 기록은 그대로 남아요': 'Logged out · progress on this device stays', '동기화 실패 · 인터넷을 확인하세요': 'Sync failed · check your internet',
+    '로그인이 풀렸어요. 다시 로그인해 주세요': 'You were logged out. Please log in again',
   };
   // 숫자가 섞인 말
   const F = [

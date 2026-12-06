@@ -1,13 +1,13 @@
 (() => {
   'use strict';
-  const VERSION = 6, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
+  const VERSION = 7, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
   const CONN_OPTS = { reliable: true, serialization: 'json' };
   const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] };
   const $ = id => document.getElementById(id);
   const { LEVELS, Engine, Renderer, Sfx, Music } = window;
   const store = {
     get(k, d) { try { const v = localStorage.getItem('jul.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('jul.' + k, JSON.stringify(v)); } catch (e) {} },
+    set(k, v) { try { localStorage.setItem('jul.' + k, JSON.stringify(v)); } catch (e) {} if (window.__syncDirty) window.__syncDirty(k); },
   };
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const fmt = t => (t / 60).toFixed(1) + '초';
@@ -256,11 +256,17 @@
   const padKey = () => (innerHeight > innerWidth ? 'p' : 'l') + (mode === 'local' ? '2' : '1');
   function padDefaults() {
     const port = innerHeight > innerWidth, two = mode === 'local';
-    if (!two) return port ? { '0-left': [14, 86], '0-right': [36, 86], '0-jump': [84, 79], '0-hold': [84, 93] }
-      : { '0-left': [7, 80], '0-right': [19, 80], '0-jump': [92, 64], '0-hold': [92, 86] };
-    return port ? { '0-left': [9, 88], '0-right': [25, 88], '0-jump': [40, 81], '0-hold': [40, 94], '1-left': [60, 88], '1-right': [76, 88], '1-jump': [92, 81], '1-hold': [92, 94] }
-      : { '0-left': [5, 84], '0-right': [14, 84], '0-jump': [23, 70], '0-hold': [23, 89], '1-left': [77, 84], '1-right': [86, 84], '1-jump': [95, 70], '1-hold': [95, 89] };
+    // 좌우 버튼은 붙여서, 점프·버티기는 위아래로 넉넉히 띄움 (버튼 크기에 맞춰 px로 계산)
+    const W = innerWidth, H = innerHeight, bw = 68 * padSize, bh = 62 * padSize, X = px => (px / W) * 100, Y = px => (px / H) * 100;
+    if (!two) {
+      const by = port ? H - bh * 0.9 : H - bh * 1.0, lx = bw * 0.75 + 8;
+      return { '0-left': [X(lx), Y(by)], '0-right': [X(lx + bw + 8), Y(by)], '0-jump': [X(W - bw * 0.75 - 8), Y(by - bh * 1.9)], '0-hold': [X(W - bw * 0.75 - 8), Y(by)] };
+    }
+    const by = H - bh * 0.8, gap = bw + 6;
+    return { '0-left': [X(bw * 0.6), Y(by)], '0-right': [X(bw * 0.6 + gap), Y(by)], '0-jump': [X(bw * 0.6 + gap * 2.2), Y(by - bh * 1.75)], '0-hold': [X(bw * 0.6 + gap * 2.2), Y(by)],
+      '1-left': [X(W - bw * 0.6 - gap * 2.2), Y(by)], '1-right': [X(W - bw * 0.6 - gap * 1.2), Y(by)], '1-jump': [X(W - bw * 0.6), Y(by - bh * 1.75)], '1-hold': [X(W - bw * 0.6), Y(by)] };
   }
+  { const v = store.get('padV', 0); if (v < 2) { store.set('pad', {}); store.set('padV', 2); } } // 예전 기본 배치로 저장된 값은 새 기본값으로
   const padPos = () => ({ ...padDefaults(), ...(store.get('pad', {})[padKey()] || {}) });
   function buildTouch() {
     const el = $('touch');
@@ -277,6 +283,7 @@
       $('padDone').onclick = () => { editPad = false; buildTouch(); if (paused) setPause(true); };
       $('padReset').onclick = () => { const all = store.get('pad', {}); delete all[padKey()]; store.set('pad', all); buildTouch(); };
       $('padSize').oninput = e => { padSize = e.target.value / 100; store.set('padSize', padSize); el.style.setProperty('--pad', padSize); };
+      $('padSize').onchange = () => buildTouch();
     }
     fit();
   }
@@ -665,6 +672,84 @@
     try { const d = Editor.decode(c); fromEditor = false; playCustom({ name: d.name, hint: '직접 만든 맵', par: 60, rows: d.rows.map(r => r.join('')), custom: true, tier: '내 맵' }); }
     catch (e) { toast('⚠ 코드를 읽지 못했어요'); }
   };
+
+  // ── 계정: 아이디+비밀번호로 기록 동기화 (Supabase 함수로만 접근) ──
+  const SYNC_KEYS = ['progress', 'stats', 'ach', 'colors', 'keys', 'maps', 'nick', 'speed'];
+  const rpc = (fn, body) => sbFetch('rpc/' + fn, { method: 'POST', body: JSON.stringify(body) });
+  const raw = k => { try { const v = localStorage.getItem('jul.' + k); return v == null ? undefined : JSON.parse(v); } catch (e) { return undefined; } };
+  const rawSet = (k, v) => { try { if (v === undefined) localStorage.removeItem('jul.' + k); else localStorage.setItem('jul.' + k, JSON.stringify(v)); } catch (e) {} };
+  let acct = store.get('acct', null), saveTimer = null, lastSync = null;
+  const localData = () => Object.fromEntries(SYNC_KEYS.map(k => [k, raw(k)]).filter(([, v]) => v !== undefined));
+  // 두 기기의 기록 합치기: 더 좋은 기록·더 많은 업적을 남김
+  function merge(a = {}, b = {}) {
+    const out = { ...a, ...b };
+    const prog = {};
+    for (const ln of ['solo', 'coop']) {
+      prog[ln] = {};
+      for (const src of [a.progress, b.progress]) for (const [id, r] of Object.entries((src && src[ln]) || {})) {
+        const o = prog[ln][id];
+        prog[ln][id] = !o ? { ...r } : { stars: Math.max(o.stars || 0, r.stars || 0), timeOk: !!(o.timeOk || r.timeOk), star: !!(o.star || r.star), time: Math.min(o.time ?? Infinity, r.time ?? Infinity), deaths: Math.min(o.deaths ?? Infinity, r.deaths ?? Infinity) };
+      }
+    }
+    out.progress = prog;
+    out.stats = { ...(a.stats || {}) }; for (const [k, v] of Object.entries(b.stats || {})) out.stats[k] = Math.max(out.stats[k] || 0, v || 0);
+    out.ach = { ...(b.ach || {}), ...(a.ach || {}) };
+    out.speed = { ...(a.speed || {}) }; for (const [k, v] of Object.entries(b.speed || {})) out.speed[k] = Math.min(out.speed[k] ?? Infinity, v);
+    const maps = [...(b.maps || [])]; for (const m of a.maps || []) if (!maps.some(x => x.name === m.name)) maps.push(m); out.maps = maps.slice(0, 50);
+    return out;
+  }
+  function applyData(d) {
+    const before = JSON.stringify(localData());
+    for (const k of SYNC_KEYS) if (d[k] !== undefined) rawSet(k, d[k]);
+    return before !== JSON.stringify(localData());
+  }
+  async function pushNow() {
+    clearTimeout(saveTimer); saveTimer = null;
+    if (!acct) return;
+    try {
+      const r = await rpc('rope_save', { p_token: acct.token, p_data: localData() });
+      if (r && r.ok) { lastSync = Date.now(); renderAcct(); }
+      else if (r && r.err === 'token') { acct = null; store.set('acct', null); toast('로그인이 풀렸어요. 다시 로그인해 주세요'); renderAcct(); }
+    } catch (e) { renderAcct('동기화 실패 · 인터넷을 확인하세요'); }
+  }
+  window.__syncDirty = k => { if (acct && SYNC_KEYS.includes(k)) { clearTimeout(saveTimer); saveTimer = setTimeout(pushNow, 4000); } };
+  async function login(signup) {
+    const id = $('acId').value.trim().toLowerCase(), pw = $('acPw').value;
+    if (!/^[a-z0-9_]{3,16}$/.test(id)) return renderAcct('아이디는 영어 소문자·숫자·_ 3~16자예요');
+    if (pw.length < 4) return renderAcct('비밀번호는 4자 이상이에요');
+    renderAcct(signup ? '가입하는 중...' : '로그인하는 중...');
+    try {
+      const r = await rpc(signup ? 'rope_signup' : 'rope_login', { p_id: id, p_pass: pw });
+      if (!r || !r.ok) return renderAcct({ taken: '이미 있는 아이디예요', wrong: '아이디나 비밀번호가 틀렸어요', locked: '너무 많이 틀렸어요. 10분 뒤에 다시 해 주세요', id: '아이디 모양이 맞지 않아요', pass: '비밀번호 길이가 맞지 않아요' }[r && r.err] || '잠시 후 다시 해 주세요');
+      acct = { id, token: r.token }; store.set('acct', acct);
+      const changed = applyData(merge(localData(), r.data || {}));
+      await pushNow();
+      if (changed) { toast(`👤 ${id} 계정 기록을 불러왔어요`); setTimeout(() => location.reload(), 700); }
+      else { toast(`👤 ${id} 로그인`); renderAcct(); }
+    } catch (e) { renderAcct('서버에 연결하지 못했어요'); }
+  }
+  function renderAcct(msg) {
+    const box = $('acBody'); if (!box) return;
+    if (!acct && $('acId') && box.contains($('acId'))) { $('acMsg').textContent = typeof msg === 'string' ? msg : ''; return; } // 입력한 아이디는 그대로
+    $('acctBtn').textContent = acct ? `👤 ${acct.id}` : '👤 계정 (기록 동기화)';
+    if (acct) box.innerHTML = `<p>👤 <b>${esc(acct.id)}</b> 계정으로 로그인했어요</p><p class="mut">별·업적·설정·내 맵이 자동으로 저장돼요${lastSync ? ` · 마지막 저장 ${new Date(lastSync).toLocaleTimeString()}` : ''}</p><div class="row"><button id="acSync" class="ghost">☁ 지금 저장</button><button id="acOut" class="ghost">로그아웃</button></div>`;
+    else box.innerHTML = `<p class="mut">다른 기기에서 같은 아이디로 로그인하면 기록을 이어서 할 수 있어요</p><input id="acId" maxlength="16" placeholder="아이디 (영어·숫자 3~16자)" autocomplete="username" autocapitalize="none"><input id="acPw" type="password" maxlength="64" placeholder="비밀번호 (4자 이상)" autocomplete="current-password"><div class="row"><button id="acIn">로그인</button><button id="acUp" class="ghost">가입하기</button></div>`;
+    $('acMsg').textContent = typeof msg === 'string' ? msg : '';
+    if (acct) { $('acSync').onclick = () => { renderAcct('저장하는 중...'); pushNow(); }; $('acOut').onclick = async () => { await pushNow(); acct = null; store.set('acct', null); renderAcct('로그아웃했어요 · 이 기기의 기록은 그대로 남아요'); }; }
+    else { $('acIn').onclick = () => login(false); $('acUp').onclick = () => login(true); $('acPw').onkeydown = e => { if (e.key === 'Enter') login(false); }; }
+  }
+  $('acctBtn').onclick = () => { $('account').hidden = false; renderAcct(); };
+  $('acClose').onclick = () => ($('account').hidden = true);
+  // 시작할 때 서버 기록과 합치기 (바뀌면 한 번 새로고침)
+  if (acct && acct.token) rpc('rope_load', { p_token: acct.token }).then(r => {
+    if (!r || !r.ok) { if (r && r.err === 'token') { acct = null; store.set('acct', null); renderAcct(); } return; }
+    let reloaded = false; try { reloaded = sessionStorage.getItem('jul.synced') === '1'; } catch (e) {}
+    const changed = applyData(merge(localData(), r.data || {}));
+    lastSync = Date.now(); pushNow();
+    if (changed && !reloaded && screen === 'menu') { try { sessionStorage.setItem('jul.synced', '1'); } catch (e) {} location.reload(); }
+  }).catch(() => {});
+  addEventListener('pagehide', () => { if (saveTimer && acct) { try { navigator.sendBeacon && fetch(SB + 'rpc/rope_save', { method: 'POST', keepalive: true, headers: { apikey: SBKEY, Authorization: 'Bearer ' + SBKEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: acct.token, p_data: localData() }) }); } catch (e) {} } });
+  renderAcct();
 
   // ── 업적 ──
   let stats = store.get('stats', {}); if (!stats || typeof stats !== 'object') stats = {};

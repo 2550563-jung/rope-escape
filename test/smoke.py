@@ -9,7 +9,7 @@ def watch(pg):
 
 with sync_playwright() as p:
     b = p.chromium.launch()
-    pg = b.new_page(viewport={'width': 1100, 'height': 760}); watch(pg)
+    pg = b.new_page(viewport={'width': 1100, 'height': 760}, locale='ko-KR'); watch(pg)
     pg.goto(URL); pg.wait_for_timeout(300)
     pg.screenshot(path='/tmp/shot_menu.png')
     for theme, lv in [('pixel', 3), ('flat', 5), ('dungeon', 6)]:
@@ -35,7 +35,7 @@ with sync_playwright() as p:
     unlocked = pg.locator('.lv:not([disabled])').count()
     # 휴대폰 가로/세로
     for name, vp in [('land', {'width': 844, 'height': 390}), ('port', {'width': 390, 'height': 844})]:
-        m = b.new_context(viewport=vp, has_touch=True, is_mobile=True).new_page(); watch(m)
+        m = b.new_context(viewport=vp, has_touch=True, is_mobile=True, locale='ko-KR').new_page(); watch(m)
         m.goto(URL); m.click('[data-mode=solo]'); m.click('[data-lv="0"]'); m.wait_for_timeout(300)
         m.evaluate("() => document.querySelector('[data-k=right]').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true, pointerId: 5}))")
         m.wait_for_timeout(600)

@@ -16,7 +16,7 @@ def check(name, cond):
     if not cond: fails.append(name)
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1000, 'height': 700})
+    b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1000, 'height': 700}, locale='ko-KR')
     ctx.route('http://game.test/**', serve)
     host, guest = ctx.new_page(), ctx.new_page()
     for pg in (host, guest):
