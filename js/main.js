@@ -37,6 +37,7 @@
   store.set('progress', progress);
   let isTouch = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 
+  let customLevel = null, fromEditor = false;
   let mode = null, screen = 'menu', index = 0, level = null, s = null, resultShown = false, wonTick = 0, tick = 0, paused = false;
   let colors = store.get('colors', [null, null]); if (!Array.isArray(colors)) colors = [null, null];
   let remoteColor = null;
@@ -52,7 +53,7 @@
   // ── 화면 전환 ──
   function showScreen(name) {
     screen = name;
-    for (const id of ['menu', 'select', 'wait', 'game', 'lobby', 'ach']) $(id).hidden = id !== name;
+    for (const id of ['menu', 'select', 'wait', 'game', 'lobby', 'ach', 'editor']) $(id).hidden = id !== name;
     if (name === 'game') { requestAnimationFrame(fit); Music.start(theme); } else Music.stop();
   }
   function overlay(html) { const o = $('overlay'); o.hidden = !html; o.innerHTML = html || ''; }
@@ -70,11 +71,12 @@
     $('soundBtn').textContent = Sfx.on ? '🔊 소리 켜짐' : '🔇 소리 꺼짐';
     $('gMute').textContent = Sfx.on ? '🔊' : '🔇';
   }
-  function setTheme(t) { theme = t; R.setTheme(t); store.set('theme', t); renderThemes(); if (screen === 'game' && !paused) Music.start(theme); }
+  function setTheme(t) { theme = t; R.setTheme(t); if (window.Editor) Editor.setTheme(t); store.set('theme', t); renderThemes(); if (screen === 'game' && !paused) Music.start(theme); }
 
   function openSelect() {
     showScreen('select'); overlay(null);
     $('raceBtn').hidden = !(mode === 'local' || mode === 'host');
+    fromEditor = false;
     $('selTitle').textContent = mode === 'solo' ? '혼자 하기' : mode === 'local' ? '둘이서 (한 기기)' : '온라인 — 방 고르기';
     const prog = progress[listName()], box = $('levels');
     let total = 0, html = '', lastTier = null;
@@ -104,7 +106,19 @@
   function startLevel(i) {
     race = null;
     if (!list()[i]) return openSelect();
-    index = i; level = list()[i]; s = Engine.load(level); R.setLevel(s);
+    enterLevel(list()[i], i);
+  }
+  // 직접 만든 맵: 혼자 모드면 2P 시작점을 지움
+  const soloize = lv => (mode === 'solo' || mode === 'race' ? { ...lv, rows: lv.rows.map(r => r.replace('2', '.')) } : lv);
+  function playCustom(lv) {
+    if ((mode === 'local' || mode === 'host') && !lv.rows.some(r => r.includes('2'))) { // 협동이면 2P 자리 만들기
+      const y = lv.rows.findIndex(r => r.includes('1')), x = lv.rows[y].indexOf('1'), r = lv.rows[y];
+      const nx = r[x + 1] === '.' ? x + 1 : r[x - 1] === '.' ? x - 1 : -1;
+      if (nx >= 0) lv = { ...lv, rows: lv.rows.map((row, j) => (j === y ? row.slice(0, nx) + '2' + row.slice(nx + 1) : row)) };
+    }
+    race = null; speed = null; customLevel = lv; enterLevel(lv, 0); if (mode === 'host') send({ t: 'lvl', code: Editor ? lvCode(lv) : '' }); }
+  function enterLevel(lv, i) {
+    index = i; level = lv.custom ? soloize(lv) : lv; s = Engine.load(level); R.setLevel(s);
     resultShown = false; wonTick = 0; paused = false; overlay(null); showScreen('game'); applyColors(); tipAt = -1;
     buildTouch(); showHint(); Sfx.ensure(); Sfx.play('click');
     if (mode === 'host') sendSnap();
@@ -138,6 +152,11 @@
     resultShown = true;
     if (speed) return speedNext();
     if (race) return raceResult();
+    if (level.custom) {
+      overlay(`<div class="res"><h2>맵 탈출!</h2><p>${esc(level.name)}</p><div class="big">${fmt(s.time)}</div><p>실패 ${s.deaths}회${s.star ? (s.hasStar ? ' · ⭐ 숨겨진 별' : ' · ☆ 숨겨진 별 못 찾음') : ''}</p>
+        ${mode === 'guest' ? '<p class="mut">방장이 다음을 고르는 중</p>' : `<div class="row"><button data-a="retry" class="ghost">↺ 다시</button><button data-a="select">${fromEditor ? '✏ 에디터로' : '목록'}</button></div>`}</div>`);
+      return;
+    }
     const st = calcStars(level, s.time, s.hasStar), best = record(), next = index + 1 < list().length;
     const goals = [['탈출', true], [`${level.par}초 안에 (죽으면 시간 처음부터)`, s.time <= level.par * 60], ['숨겨진 별 줍기', s.hasStar]];
     const ctrl = mode === 'guest' ? '<p class="mut">방장이 다음 방으로 진행해요</p>'
@@ -173,6 +192,7 @@
   }
   function backFromGame() {
     speed = null; race = null;
+    if (level && level.custom && fromEditor && mode !== 'host' && mode !== 'guest') { mode = null; return Editor.open(); }
     if (mode === 'guest') return leave();
     openSelect();
   }
@@ -280,7 +300,7 @@
   $('selBack').onclick = () => leave();
   $('levels').addEventListener('click', e => { const b = e.target.closest('[data-lv]'); if (b && !b.disabled) startLevel(+b.dataset.lv); });
   $('waitLeave').onclick = () => leave();
-  $('copy').onclick = () => { try { navigator.clipboard.writeText(roomCode).then(() => ($('copy').textContent = '복사됨!')); } catch (e) {} };
+  $('copy').onclick = () => { try { navigator.clipboard.writeText(roomCode).then(() => ($('copy').textContent = '복사됨!')).catch(() => {}); } catch (e) {} };
   $('gFull').hidden = !(isTouch && document.fullscreenEnabled);
   $('gFull').onclick = () => {
     const d = document.documentElement;
@@ -292,7 +312,7 @@
   let peer = null, conn = null, roomCode = '', lastRecv = 0, pingMs = 0, remote = {}, pending = [], snaps = [];
   let reconnectTries = 0, reconnectTimer = null, everConnected = false, hostOpen = false, hostTries = 0;
   const send = m => { if (conn && conn.open) try { conn.send(m); } catch (e) {} };
-  const sendSnap = () => { if (s) { send({ t: 's', i: index, st: Engine.snap(s), ev: pending, rc: race ? 1 : 0, sc: race ? race.score : null, rd: race ? race.round : 0 }); pending = []; } };
+  const sendSnap = () => { if (s) { send({ t: 's', i: index, st: Engine.snap(s), ev: pending, cu: level && level.custom ? 1 : 0, rc: race ? 1 : 0, sc: race ? race.score : null, rd: race ? race.round : 0 }); pending = []; } };
 
   function makePeer(id) {
     if (!window.Peer) { status('온라인 모듈을 불러오지 못했어요. 새로고침해 보세요', true); return null; }
@@ -463,6 +483,7 @@
       case 'bye': if (mode === 'guest') leave('방장이 방을 닫았어요'); else lostConn(); break;
       case 'i': if (mode === 'host') remote = unpack(d.k | 0); break;
       case 'retry': if (mode === 'host') retry(); break;
+      case 'lvl': if (mode === 'guest') { try { const d = Editor.decode(d0code(d)); customLevel = { name: d.name, hint: '방장이 만든 맵', par: 60, rows: d.rows.map(r => r.join('')), custom: true, tier: '내 맵' }; } catch (e) { customLevel = null; } } break;
       case 'col': remoteColor = typeof d.c === 'string' && /^#[0-9a-f]{6}$/i.test(d.c) ? d.c : null; applyColors(); break;
       case 'mark': if (isFinite(d.x) && isFinite(d.y)) { R.mark(+d.x, +d.y, 1 - myIdx()); Sfx.play('ping'); } break;
       case 'sel': if (mode === 'guest') { s = null; overlay(null); showWait('방장이 방을 고르는 중...'); } break;
@@ -470,10 +491,10 @@
     }
   }
   function onSnap(d) {
-    const lv = (d.rc ? LEVELS.solo : LEVELS.coop)[d.i];
+    const lv = d.cu ? customLevel : (d.rc ? LEVELS.solo : LEVELS.coop)[d.i];
     if (!lv || !d.st) return;
     if (d.rc) { race = race || { score: [0, 0], round: 0, used: [] }; race.score = d.sc || race.score; } else race = null;
-    if (!s || d.i !== index || screen !== 'game' || !!s.race !== !!d.rc || (race && race.round !== d.rd)) {
+    if (!s || d.i !== index || screen !== 'game' || !!s.race !== !!d.rc || (d.cu ? level !== lv : level && level.custom) || (race && race.round !== d.rd)) {
       if (race) race.round = d.rd;
       index = d.i; level = lv; s = Engine.load(level, { race: !!d.rc }); R.setLevel(s); snaps = []; applyColors();
       resultShown = false; overlay(null); showScreen('game'); buildTouch(); showHint();
@@ -585,6 +606,21 @@
       box().innerHTML = `<b>🏆 이 방 랭킹</b><ol>${rows.map((r, i) => `<li class="${r.name === me ? 'me' : ''}"><span>${i + 1}</span><em>${esc(r.name)}${r.star ? ' ⭐' : ''}</em><b>${fmt(r.time_ticks)}</b></li>`).join('') || '<li>아직 기록이 없어요</li>'}</ol>`;
     } catch (e) { if (box()) box().innerHTML = '<p class="mut">랭킹 서버에 연결하지 못했어요</p>'; }
   }
+
+  // ── 맵 에디터 연결 ──
+  const d0code = d => String(d.code || '');
+  const lvCode = lv => { const b64 = t => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); const flat = lv.rows.join(''); let o = '', i = 0; while (i < flat.length) { let j = i; while (j < flat.length && flat[j] === flat[i]) j++; const n = j - i; o += n > 3 ? '!' + flat[i] + n + '!' : flat[i].repeat(n); i = j; } return 'JUL1-' + b64(JSON.stringify({ n: lv.name, c: 1, r: o })); };
+  Editor.init({
+    store, theme: () => theme,
+    show: name => { if (name === 'menu') { leave(); } else showScreen(name); },
+    play: (lv, coop) => { leave(); mode = coop ? 'local' : 'solo'; fromEditor = true; playCustom(lv); },
+  });
+  $('editBtn').onclick = () => { fromEditor = true; Editor.open(); };
+  $('mapCode').onclick = () => {
+    const c = prompt('맵 코드를 붙여 넣으세요 (JUL1-로 시작)'); if (!c) return;
+    try { const d = Editor.decode(c); fromEditor = false; playCustom({ name: d.name, hint: '직접 만든 맵', par: 60, rows: d.rows.map(r => r.join('')), custom: true, tier: '내 맵' }); }
+    catch (e) { toast('⚠ 코드를 읽지 못했어요'); }
+  };
 
   // ── 업적 ──
   let stats = store.get('stats', {}); if (!stats || typeof stats !== 'object') stats = {};

@@ -36,7 +36,7 @@
     <h2>🎨 그래픽</h2>
     <div id="themes" class="row"></div>
     <div class="row"><button id="soundBtn" class="ghost"></button><button id="setBtn" class="ghost">⚙ 설정</button></div>
-    <button id="achBtn" class="ghost">🏆 업적</button>
+    <div class="row"><button id="achBtn" class="ghost">🏆 업적</button><button id="editBtn" class="ghost">✏ 맵 에디터</button></div>
   </div>
   <details class="card help">
     <summary>조작법</summary>
@@ -63,8 +63,20 @@
   <div id="achList"></div>
 </section>
 
+<section id="editor" class="screen wide" hidden>
+  <div class="head"><button id="eBack" class="ghost">←</button><h2>✏ 맵 에디터</h2></div>
+  <div class="row erow"><input id="eName" maxlength="20" placeholder="맵 이름"><label class="chk"><input type="checkbox" id="eCoop"> 협동(2명)</label></div>
+  <div class="ewrap"><canvas id="ecv" width="960" height="544"></canvas></div>
+  <p id="eStatus" class="mut"></p>
+  <div class="row ebtns"><button id="ePlay">▶ 해보기</button><button id="eVerify" class="ghost">✔ 검증</button><button id="eCode" class="ghost">🔗 코드 만들기</button><button id="eImport" class="ghost">📥 코드 불러오기</button><button id="eSave" class="ghost">💾 저장</button><button id="eClear" class="ghost">🗑 비우기</button></div>
+  <textarea id="eCodeBox" hidden readonly></textarea>
+  <div id="ePal"></div>
+  <h3>💾 저장한 맵</h3><div id="eSaved"></div>
+</section>
+
 <section id="select" class="screen wide" hidden>
   <div class="head"><button id="selBack" class="ghost">←</button><h2 id="selTitle"></h2><span id="selStars"></span></div>
+  <button id="mapCode" class="ghost">📥 맵 코드로 하기 (직접 만든 맵)</button>
   <button id="raceBtn" hidden>⚔ 경쟁 모드 (3판 2선승) — 줄 없이 먼저 탈출하면 승리</button>
   <p class="mut">★ 탈출 · ★ 목표 시간 안에 (죽으면 시간 처음부터) · ★ 숨겨진 별 줍기</p>
   <div id="levels"></div>
@@ -107,6 +119,8 @@
 <script src="js/engine.js?v=6"></script>
 <script src="js/render.js?v=6"></script>
 <script src="js/audio.js?v=6"></script>
+<script src="js/solver.js?v=6"></script>
+<script src="js/editor.js?v=6"></script>
 <script src="js/main.js?v=6"></script>
 </body>
 </html>
