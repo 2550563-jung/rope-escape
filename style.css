@@ -105,3 +105,5 @@ body.ov #touch>button{display:none}
 body.t-land #bar{justify-content:flex-start}body.t-land #gHint{margin-left:auto}
 body.t-land #hint{top:6px}
 #acBody{display:flex;flex-direction:column;gap:8px}#acBody input{text-transform:none;letter-spacing:0;text-align:left}#acBody p{margin:0}
+
+.party{align-items:center}.party span{flex:0 0 auto;color:var(--mut)}

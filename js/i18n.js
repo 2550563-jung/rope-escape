@@ -123,7 +123,7 @@
     '스프링으로 높이 뛰어요': 'Springs launch you high', '발판을 밟는 동안 철문이 열려요': 'The gate opens while a plate is pressed', '레버를 당겨 철문을 열어요': 'Pull the lever to open the gate',
     '두 색 블록이 번갈아 나타나요': 'The two colors of blocks take turns', '공중에서 구슬에 닿으면 한 번 더 점프해요': 'Touch an orb in the air to jump again', '바람을 타면 멀리 날아가요': 'The wind carries you far',
     '바닥의 가시를 뛰어넘어요': 'Jump over the floor spikes', '높은 곳은 친구 머리를 밟거나 끌어당기기로 끌어와요': 'Reach high places from your friend\'s head, or haul them up with Pull', '구덩이는 점프로 건너요': 'Jump across the pits',
-    '조각': 'Pieces', '영차!': 'Heave!',
+    '조각': 'Pieces', '인원': 'Players', '빼고 계속': 'Continue without', '다음 방부터 같이 해요 · 지금은 구경 중': 'You join from the next room · watching now', '숫자패드 4 · 6': 'Numpad 4 · 6', '영차!': 'Heave!',
     '👤 계정 (기록 동기화)': '👤 Account (sync)', '👤 계정': '👤 Account', '다른 기기에서 같은 아이디로 로그인하면 기록을 이어서 할 수 있어요': 'Log in with the same ID on another device to continue your progress',
     '아이디 (영어·숫자 3~16자)': 'ID (3-16 letters/numbers)', '비밀번호 (4자 이상)': 'Password (4+ characters)', '로그인': 'Log in', '가입하기': 'Sign up', '로그아웃': 'Log out', '☁ 지금 저장': '☁ Save now',
     '아이디는 영어 소문자·숫자·_ 3~16자예요': 'IDs are 3-16 lowercase letters, numbers or _', '비밀번호는 4자 이상이에요': 'Passwords need 4+ characters', '가입하는 중...': 'Signing up...', '로그인하는 중...': 'Logging in...',

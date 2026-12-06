@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14121f">
 <title>줄줄이 방탈출</title>
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -54,6 +54,8 @@
       <tr><th></th><th>이동</th><th>점프</th><th>끌어당기기</th></tr>
       <tr><td>1P</td><td>A · D</td><td>W</td><td>S</td></tr>
       <tr><td>2P</td><td>← · →</td><td>↑</td><td>↓</td></tr>
+      <tr><td>3P</td><td>J · L</td><td>I</td><td>K</td></tr>
+      <tr><td>4P</td><td>숫자패드 4 · 6</td><td>8</td><td>5</td></tr>
     </table>
     <p>혼자·온라인: 둘 다 사용 가능 (스페이스도 점프) · 게임패드 지원 · 키는 ⚙ 설정에서 바꿀 수 있어요<br>Esc 일시정지 · H 힌트 · M 소리 · Q 핑(온라인, 화면 클릭도 가능)</p>
     <p>끌어당기기(협동 전용): 누르고 있으면 줄을 손으로 잡아당겨 친구를 끌어와요. 당기는 동안 나는 끌려가지 않아요.<br>점프를 짧게 누르면 낮게 뛰어요.</p>
@@ -86,6 +88,8 @@
 
 <section id="select" class="screen wide" hidden>
   <div class="head"><button id="selBack" class="ghost">←</button><h2 id="selTitle"></h2><span id="selStars"></span></div>
+  <div id="partyRow" class="row party" hidden></div>
+  <p id="netInfo" class="mut" hidden></p>
   <button id="mapCode" class="ghost">📥 맵 코드로 하기 (직접 만든 맵)</button>
   <button id="partyBtn" hidden>🎉 파티 모드 — 미니게임 5판 (동전 · 버티기 · 줄다리기 · 폭탄 · 왕관 · 탑 오르기)</button>
   <button id="raceBtn" hidden>⚔ 경쟁 모드 (3판 2선승) — 줄 없이 먼저 탈출하면 승리</button>
@@ -121,16 +125,16 @@
   </div>
 </section>
 
-<script src="js/vendor/peerjs.min.js?v=16"></script>
-<script src="js/levels.js?v=16"></script>
-<script src="js/levels-gen.js?v=16"></script>
-<script src="js/stars.js?v=16"></script>
-<script src="js/engine.js?v=16"></script>
-<script src="js/render.js?v=16"></script>
-<script src="js/audio.js?v=16"></script>
-<script src="js/solver.js?v=16"></script>
-<script src="js/editor.js?v=16"></script>
-<script src="js/i18n.js?v=16"></script>
-<script src="js/main.js?v=16"></script>
+<script src="js/vendor/peerjs.min.js?v=17"></script>
+<script src="js/levels.js?v=17"></script>
+<script src="js/levels-gen.js?v=17"></script>
+<script src="js/stars.js?v=17"></script>
+<script src="js/engine.js?v=17"></script>
+<script src="js/render.js?v=17"></script>
+<script src="js/audio.js?v=17"></script>
+<script src="js/solver.js?v=17"></script>
+<script src="js/editor.js?v=17"></script>
+<script src="js/i18n.js?v=17"></script>
+<script src="js/main.js?v=17"></script>
 </body>
 </html>
