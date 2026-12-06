@@ -224,7 +224,12 @@
     s.rope = s.ropes[0];
   }
   function rope(s, a, b, len) {
-    if (a.hold !== b.hold) len = Math.max(ROPE_MIN, len - REEL);
+    if (a.hold !== b.hold) {
+      len = Math.max(ROPE_MIN, len - REEL);
+      // 당기는 사람은 줄을 당기며 뒤로 조금씩 물러남 (아래 친구가 올라올 자리)
+      const [h, o] = a.hold ? [a, b] : [b, a];
+      if (o.y > h.y + 8 && Math.abs(o.x - h.x) < 34) move(s, h, (h.x >= o.x ? 1 : -1) * 0.9, 0);
+    }
     else if (!a.hold && !b.hold) len = Math.min(s.ropeMax, len + 4);
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
     if (d <= len || d < 1e-6) return len;
@@ -324,7 +329,7 @@
       p.coyote = p.ground ? COYOTE : Math.max(0, p.coyote - 1);
       p.buf = edge ? BUFFER : Math.max(0, p.buf - 1);
       p.jumpHeld = !!k.jump;
-      p.hold = !!k.hold && p.ground;
+      p.hold = !!k.hold && p.ground && s.players.length > 1 && !s.race; // 끌어당기기: 줄이 있는 협동에서만
       let dir = p.hold ? 0 : (k.right ? 1 : 0) - (k.left ? 1 : 0);
       if (here === 'N') dir = -dir; // 거꾸로 구역
       if (dir) p.face = dir;
@@ -336,7 +341,7 @@
         if (edge) { p.vy = -6.2; ev(s, 'swim', p.x + PW / 2, p.y + 4, i); }
         p.vy = Math.min(p.vy + 0.22, 2.6); p.buf = 0;
       } else if (ladder && !p.ground) {
-        p.vy = k.jump ? -3 : k.hold ? 0 : Math.min(p.vy + GRAV, 1.6); p.buf = 0; p.cut = false;
+        p.vy = k.jump ? -3 : Math.min(p.vy + GRAV, 1.6); p.buf = 0; p.cut = false;
       } else {
         if (p.buf && (p.coyote || p.airJump) && !p.hold) {
           if (!p.coyote) { p.airJump = 0; ev(s, 'orbjump', p.x + PW / 2, p.y + PH, i); }

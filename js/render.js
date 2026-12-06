@@ -154,6 +154,9 @@
     // ── 매 틱 갱신 (60fps 고정) ──
     tick(s) {
       this.frame++;
+      this.pullPh = this.pullPh || [];
+      const rl = s.ropes ? s.ropes.reduce((a, b) => a + b, 0) : s.rope || 0, reeling = this.lastRope != null && rl < this.lastRope - 0.5; this.lastRope = rl;
+      s.players.forEach((p, i) => { if (p.hold && !s.race) { this.pullPh[i] = (this.pullPh[i] || 0) + (reeling ? 0.32 : 0.1); if (reeling && this.frame % 14 === 0) this.burst(p.x + 11, p.y + 4, 1, ['#bfe8ff'], { spd: 0.8, up: 1, g: 0.15, life: 20, size: 3 }); } });
       s.players.forEach((p, i) => {
         const a = this.anim[i] || (this.anim[i] = { sx: 1, sy: 1, walk: 0, g: true, vy: 0 });
         if (p.ground && !a.g && a.vy > 3) { a.sx = 1.28; a.sy = 0.74; }
@@ -322,7 +325,8 @@
       }
       // 줄
       if (s.players.length >= 2 && !s.race && !(s.dying && s.dying < 34)) for (let j = 0; j < s.players.length - 1; j++) {
-        const a = s.players[j], b = s.players[j + 1], len = (s.ropes && s.ropes[j]) || s.rope, ax = a.x + 11, ay = a.y + 15, bx = b.x + 11, by = b.y + 15;
+        const a = s.players[j], b = s.players[j + 1], len = (s.ropes && s.ropes[j]) || s.rope, pa = this.pullInfo(s, j), pb = this.pullInfo(s, j + 1);
+        const ax = pa ? pa.front[0] : a.x + 11, ay = pa ? pa.front[1] : a.y + 15, bx = pb ? pb.front[0] : b.x + 11, by = pb ? pb.front[1] : b.y + 15;
         const d = Math.hypot(bx - ax, by - ay), sag = Math.max(0, len - d) * 0.45, mx = (ax + bx) / 2, my = (ay + by) / 2 + sag;
         const taut = d >= len - 2;
         if (this.theme === 'pixel') {
@@ -486,8 +490,21 @@
       if (s.ropeMax > g.Engine.ROPE && s.players.length > 1) { x.fillStyle = '#7bd88f'; x.font = 'bold 11px system-ui'; x.textAlign = 'center'; x.fillText(window.I18N ? I18N.t('긴 줄') : '긴 줄', (s.players[0].x + s.players[1].x) / 2 + 11, Math.min(s.players[0].y, s.players[1].y) - 18); }
       if (s.pieces && s.pieces.length && s.door) { const n = s.pieces.filter(k => k.got).length; x.fillStyle = th.text; x.font = 'bold 12px system-ui'; x.textAlign = 'center'; x.fillText(`${window.I18N ? I18N.t('조각') : '조각'} ${n}/${s.pieces.length}`, s.door.x * T + 16, s.door.y * T - 26); }
     }
+    // 끌어당기기: 친구 쪽으로 손을 번갈아 뻗어 줄을 잡아당기는 손 위치
+    pullInfo(s, i) {
+      const p = s.players[i]; if (!p || !p.hold || s.race || s.players.length < 2) return null;
+      const o = s.players[i === 0 ? 1 : i - 1], dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+      const ph = (this.pullPh && this.pullPh[i]) || 0, dir = Math.sign(dx) || p.face || 1;
+      const sx = p.x + 11 - dir * 2, sy = p.y + 15, lean = -dir * 0.22;
+      const reach = k => 11 + 9 * Math.sin(ph + k);
+      const h1 = [sx + ux * reach(0), sy + uy * reach(0) - 2], h2 = [sx + ux * reach(Math.PI) + uy * 3, sy + uy * reach(Math.PI) - ux * 3 + 2];
+      const front = Math.sin(ph) > Math.sin(ph + Math.PI) ? h1 : h2;
+      return { sx, sy, h1, h2, front, dir, lean };
+    }
     player(x, s, p, i, th) {
       if (p.dead) return;
+      const pull = this.pullInfo(s, i);
+      if (pull) { x.save(); x.translate(p.x + 11, p.y + 28); x.rotate(pull.lean); x.translate(-(p.x + 11), -(p.y + 28)); }
       const a = this.anim[i] || { sx: 1, sy: 1, walk: 0 }, dying = s.dying > 0;
       const w = 22 * a.sx, h = 28 * a.sy, cx = p.x + 11, by = p.y + 28, bx = cx - w / 2, top = by - h, f = p.face || 1;
       if (dying) x.globalAlpha = Math.max(0, Math.min(1, (s.dying - 8) / 25));
@@ -510,9 +527,19 @@
         const ly = p.vy < -2 ? -1 : p.vy > 3 ? 2 : 1;
         x.fillStyle = '#14121f'; x.fillRect(ex - 6 + (f > 0 ? 2 : 0), ey + ly + 1, 2, 4); x.fillRect(ex + 3 + (f > 0 ? 2 : 0), ey + ly + 1, 2, 4);
       }
-      if (p.hold && !dying) {
-        x.fillStyle = this.plo(i); x.fillRect(bx - 4, by - 9, 5, 7); x.fillRect(bx + w - 1, by - 9, 5, 7);
-        x.fillStyle = 'rgba(255,255,255,.8)'; x.fillRect(bx - 4, by - 2, 5, 2); x.fillRect(bx + w - 1, by - 2, 5, 2);
+      if (pull) x.restore();
+      if (pull && !dying) { // 팔을 번갈아 뻗어 줄을 당김
+        x.lineCap = 'round';
+        for (const hnd of [pull.h2, pull.h1]) {
+          x.strokeStyle = this.plo(i); x.lineWidth = 5; x.beginPath(); x.moveTo(pull.sx, pull.sy + 2); x.lineTo(hnd[0], hnd[1]); x.stroke();
+          x.fillStyle = '#ffffff'; x.beginPath(); x.arc(hnd[0], hnd[1], 4.5, 0, 7); x.fill(); x.fillStyle = this.pc(i); x.beginPath(); x.arc(hnd[0], hnd[1], 3.3, 0, 7); x.fill();
+        }
+        // 당겨 온 줄은 발밑에 둘둘
+        const coil = Math.min(1, ((s.ropeMax || 160) - ((s.ropes && s.ropes[Math.max(0, i - (i ? 1 : 0))]) || s.rope)) / 100);
+        if (coil > 0.05) { x.strokeStyle = this.th.rope; x.lineWidth = 2; for (let c = 0; c < 1 + Math.floor(coil * 3); c++) { x.beginPath(); x.ellipse(p.x + 11 - pull.dir * 14, p.y + 26 - c * 2, 6 + c, 2.5, 0, 0, 7); x.stroke(); } }
+        x.lineWidth = 1;
+        const ph = (this.pullPh && this.pullPh[i]) || 0;
+        if (Math.floor(ph / (Math.PI * 2)) % 3 === 0 && Math.sin(ph) > 0.6) { x.font = 'bold 12px system-ui'; x.textAlign = 'center'; x.fillStyle = '#ffd166'; x.fillText(window.I18N ? I18N.t('영차!') : '영차!', p.x + 11, p.y - 18); }
       }
       if (s.race && p.key) { x.fillStyle = '#ffd166'; x.beginPath(); x.arc(cx - 5, top - 20, 4, 0, 7); x.fill(); x.fillRect(cx - 2, top - 21, 9, 3); }
       if (s.players.length > 1) {

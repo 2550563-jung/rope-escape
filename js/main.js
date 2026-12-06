@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const VERSION = 7, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
+  const VERSION = 8, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
   const CONN_OPTS = { reliable: true, serialization: 'json' };
   const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] };
   const $ = id => document.getElementById(id);
@@ -249,14 +249,14 @@
     left: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     right: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     jump: '<svg viewBox="0 0 24 24"><path d="M12 3v12M6 9l6-6 6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 20h14" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".55"/></svg>',
-    hold: '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 7.5V21M7 11h10M4 15c1 4 4 6 8 6s7-2 8-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>',
+    hold: '<svg viewBox="0 0 24 24"><path d="M22 9c-4 0-7 1-10 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="2.5 2" stroke-linecap="round"/><path d="M3 16c0-2 1-4 3-4h5c1.5 0 1.5 2 0 2H8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 12V8.5a1.3 1.3 0 0 1 2.6 0V12M8.6 12V7.5a1.3 1.3 0 0 1 2.6 0V12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M3 16c1 3 3 4 6 4h3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M17 15l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   };
-  const NAME = { left: '왼쪽', right: '오른쪽', jump: '점프', hold: '버티기' };
+  const NAME = { left: '왼쪽', right: '오른쪽', jump: '점프', hold: '끌어당기기' };
   let editPad = false, padSize = store.get('padSize', 1);
   const padKey = () => (innerHeight > innerWidth ? 'p' : 'l') + (mode === 'local' ? '2' : '1');
   function padDefaults() {
     const port = innerHeight > innerWidth, two = mode === 'local';
-    // 좌우 버튼은 붙여서, 점프·버티기는 위아래로 넉넉히 띄움 (버튼 크기에 맞춰 px로 계산)
+    // 좌우 버튼은 붙여서, 점프·끌어당기기는 위아래로 넉넉히 띄움 (버튼 크기에 맞춰 px로 계산)
     const W = innerWidth, H = innerHeight, bw = 68 * padSize, bh = 62 * padSize, X = px => (px / W) * 100, Y = px => (px / H) * 100;
     if (!two) {
       const by = port ? H - bh * 0.9 : H - bh * 1.0, lx = bw * 0.75 + 8;
@@ -275,7 +275,8 @@
     el.hidden = false; el.classList.toggle('edit', editPad);
     const pos = padPos(), players = mode === 'local' ? [0, 1] : [0];
     el.style.setProperty('--pad', padSize);
-    el.innerHTML = players.flatMap(p => ['left', 'right', 'jump', 'hold'].map(k => {
+    const canPull = mode !== 'solo' && !race && !party && !(level && level.custom && mode === 'solo');
+    el.innerHTML = players.flatMap(p => ['left', 'right', 'jump', ...(canPull ? ['hold'] : [])].map(k => {
       const [x, y] = pos[p + '-' + k];
       return `<button data-p="${p}" data-k="${k}" class="k-${k} p${p}" style="left:${x}%;top:${y}%" aria-label="${p + 1}P ${NAME[k]}">${ICON[k]}${mode === 'local' ? `<em>${p + 1}P</em>` : ''}</button>`;
     })).join('') + (editPad ? `<div class="padbar"><span>버튼을 끌어서 옮기세요</span><input type="range" id="padSize" min="70" max="140" value="${Math.round(padSize * 100)}" aria-label="버튼 크기"><button id="padReset">기본값</button><button id="padDone">완료</button></div>` : '');
@@ -591,7 +592,7 @@
   // ── 설정: 소리 크기, 캐릭터 색, 키 ──
   const SWATCH = ['#4aa3ff', '#ff8fc8', '#7bd88f', '#ffd166', '#ff6b6b', '#c792ea', '#4ecdc4', '#ff9f43', '#f5f5f5', '#8d99ae'];
   const KEYNAME = c => ({ ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: '스페이스', ShiftLeft: '왼Shift', ShiftRight: '오른Shift', ControlLeft: '왼Ctrl', ControlRight: '오른Ctrl', Enter: 'Enter' }[c] || c.replace(/^Key|^Digit|^Numpad/, ''));
-  const ACT = { left: '왼쪽', right: '오른쪽', jump: '점프', hold: '버티기' };
+  const ACT = { left: '왼쪽', right: '오른쪽', jump: '점프', hold: '끌어당기기' };
   let binding = null, settingsFromPause = false;
   function renderSettings() {
     $('volSfx').value = Math.round(Sfx.volume * 100);
