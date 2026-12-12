@@ -38,7 +38,7 @@
     '연속 도전 완주!': 'Speedrun complete!', '다시 도전': 'Try again', '곧 다음 판...': 'Next round soon...', '곧 다음 미니게임...': 'Next minigame soon...',
     '⚔ 다시 대결': '⚔ Rematch', '🎉 다시 파티': '🎉 Party again', '무승부!': 'Draw!', '🤝 공동 우승!': '🤝 Tie!', '나': 'Me', '친구': 'Friend',
     // 온라인
-    '🌍 공개 방': '🌍 Public rooms', '내 닉네임': 'Nickname', '⚡ 빠른 매칭': '⚡ Quick match', '＋ 공개 방 만들기': '＋ Open a public room',
+    '🌍 공개 방': '🌍 Public rooms', '내 닉네임': 'Nickname', '바꾸기': 'Change', '온라인에서 친구에게 보이는 이름이에요': 'The name friends see online', '정보를 불러오지 못했지만 들어갈 수 있어요': 'Could not load details, but you can join', '⚡ 빠른 매칭': '⚡ Quick match', '＋ 공개 방 만들기': '＋ Open a public room',
     '공개 방을 찾는 중...': 'Looking for public rooms...', '빈자리가 있는 방을 찾는 중...': 'Looking for an open room...', '대기 중': 'Waiting', '꽉 참': 'Full',
     '열린 공개 방이 없어요.⚡ 빠른 매칭을 누르면 방을 만들고 다른 사람을 기다려요.': 'No public rooms yet. ⚡ Quick match opens one and waits for someone.',
     '친구에게 방 코드를 알려주세요': 'Share the room code with a friend', '코드 복사': 'Copy code', '복사됨!': 'Copied!', '방 만드는 중...': 'Creating room...',

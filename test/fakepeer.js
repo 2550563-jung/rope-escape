@@ -6,7 +6,7 @@
   class Emitter { constructor() { this._h = {}; } on(n, f) { (this._h[n] = this._h[n] || []).push(f); return this; } emit(n, ...a) { (this._h[n] || []).forEach(f => { try { f(...a); } catch (e) { console.error(e); } }); } }
   class Conn extends Emitter {
     constructor(peer, remote, cid) { super(); this.peer = peer; this.peerId = remote; this.cid = cid; this.open = false; }
-    send(d) { if (!this.open) throw new Error('not open'); bc.postMessage({ type: 'data', cid: this.cid, to: this.peerId, data: JSON.parse(JSON.stringify(d)) }); }
+    send(d) { if (!this.open) throw new Error('not open'); const m = { type: 'data', cid: this.cid, to: this.peerId, data: JSON.parse(JSON.stringify(d)) }; const lag = window.__fakeLag || 0; if (lag) setTimeout(() => bc.postMessage(m), lag * (0.8 + Math.random() * 0.4)); else bc.postMessage(m); }
     close() { if (!this.open && this._closed) return; this._closed = true; const was = this.open; this.open = false; bc.postMessage({ type: 'close', cid: this.cid, to: this.peerId }); if (was || true) setTimeout(() => this.emit('close'), 0); }
   }
   class Peer extends Emitter {
@@ -20,7 +20,7 @@
     connect(to, opts = {}) {
       const c = new Conn(this, to, rid()); c.metadata = opts.metadata; this.conns.set(c.cid, c);
       bc.postMessage({ type: 'conn', from: this.id, to, cid: c.cid, meta: opts.metadata || null });
-      c._t = setTimeout(() => { if (!c.open) this.emit('error', { type: 'peer-unavailable' }); }, 800);
+      c._t = setTimeout(() => { if (!c.open) this.emit('error', { type: 'peer-unavailable', message: 'Could not connect to peer ' + to }); }, 800);
       return c;
     }
     _msg(m) {

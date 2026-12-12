@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14121f">
 <title>줄줄이 방탈출</title>
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -15,6 +15,8 @@
 <div id="toast" hidden></div>
 <div id="account" class="modal" hidden><div class="card">
   <div class="head"><h2>👤 계정</h2><button id="acClose" class="ghost">닫기</button></div>
+  <label class="nick">내 닉네임 <input id="nick" maxlength="12" autocomplete="off"></label>
+  <p class="mut">온라인에서 친구에게 보이는 이름이에요</p>
   <div id="acBody"></div><p id="acMsg" class="mut"></p>
 </div></div>
 <div id="touch" hidden></div>
@@ -62,7 +64,7 @@
 
 <section id="lobby" class="screen" hidden>
   <div class="head"><button id="lobbyBack" class="ghost">←</button><h2>🌍 공개 방</h2><button id="lobbyRefresh" class="ghost" title="새로고침">🔄</button></div>
-  <label class="nick">내 닉네임 <input id="nick" maxlength="12" autocomplete="off"></label>
+  <p class="nick">내 닉네임 <b id="nickShow"></b> <button id="nickEdit" class="ghost">바꾸기</button></p>
   <div class="row"><button id="quick">⚡ 빠른 매칭</button><button id="pubHost" class="ghost">＋ 공개 방 만들기</button></div>
   <p id="lobbyStatus" class="mut"></p>
   <div id="rooms"></div>
@@ -122,16 +124,16 @@
   </div>
 </section>
 
-<script src="js/vendor/peerjs.min.js?v=20"></script>
-<script src="js/levels.js?v=20"></script>
-<script src="js/levels-gen.js?v=20"></script>
-<script src="js/stars.js?v=20"></script>
-<script src="js/engine.js?v=20"></script>
-<script src="js/render.js?v=20"></script>
-<script src="js/audio.js?v=20"></script>
-<script src="js/solver.js?v=20"></script>
-<script src="js/editor.js?v=20"></script>
-<script src="js/i18n.js?v=20"></script>
-<script src="js/main.js?v=20"></script>
+<script src="js/vendor/peerjs.min.js?v=21"></script>
+<script src="js/levels.js?v=21"></script>
+<script src="js/levels-gen.js?v=21"></script>
+<script src="js/stars.js?v=21"></script>
+<script src="js/engine.js?v=21"></script>
+<script src="js/render.js?v=21"></script>
+<script src="js/audio.js?v=21"></script>
+<script src="js/solver.js?v=21"></script>
+<script src="js/editor.js?v=21"></script>
+<script src="js/i18n.js?v=21"></script>
+<script src="js/main.js?v=21"></script>
 </body>
 </html>

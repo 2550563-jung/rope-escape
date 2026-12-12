@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const VERSION = 10, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
+  const VERSION = 11, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
   const CONN_OPTS = { reliable: true, serialization: 'json' };
   const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] };
   const $ = id => document.getElementById(id);
@@ -385,6 +385,21 @@
   const liveGuests = () => guests.filter(g => g.c && g.c.open);
   const sendTo = (g, m) => { if (g && g.c && g.c.open) try { g.c.send(m); } catch (e) {} };
   const send = m => { if (mode === 'host') guests.forEach(g => sendTo(g, m)); else if (conn && conn.open) try { conn.send(m); } catch (e) {} };
+  // 빠른 통로: 순서를 지키지 않고 다시 보내지도 않는 데이터 채널 (위치·입력 전용). 늦은 정보는 버리는 게 더 나아서.
+  // 안 열렸으면 보통 연결로 보냄
+  function addFast(c, onMsg) {
+    try {
+      const pc = c.peerConnection; if (!pc || c._fast) return;
+      const ch = pc.createDataChannel('fast', { negotiated: true, id: 1000, ordered: false, maxRetransmits: 0 });
+      ch.onmessage = e => { let d = null; try { d = JSON.parse(e.data); } catch (er) {} if (d && typeof d === 'object') onMsg(d); };
+      c._fast = ch;
+    } catch (e) {}
+  }
+  const fastSend = (c, m) => { const ch = c && c._fast; if (ch && ch.readyState === 'open') { try { ch.send(JSON.stringify(m)); return; } catch (e) {} } if (c && c.open) try { c.send(m); } catch (e) {} };
+  // 참가자 미리 움직이기: 방장 답을 기다리지 않고 내 입력으로 바로 움직이고, 방장 상태가 오면 맞춰서 다시 계산
+  let predQ = 0, predHist = [], predKi = [], predOn = false, predOff = [], lastSnapQ = 0, hostInp = [];
+  const predicting = () => mode === 'guest' && predOn && s && myPidx >= 0 && myPidx < s.players.length;
+  const predInputs = k => s.players.map((_, i) => (i === myPidx ? k : unpack(predKi[i] | 0)));
   const validColor = c => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : null);
   // 방장: 이번 판에 참여 중인 사람이 끊겼거나 아무도 없으면 멈춤
   const netPaused = () => mode === 'host' && (!liveGuests().length || guests.some(g => g.pidx > 0 && s && g.pidx < s.players.length && !(g.c && g.c.open)));
@@ -435,7 +450,7 @@
       case 'ping': sendTo(g, { t: 'pong', ts: d.ts }); break;
       case 'pong': g.ping = Date.now() - d.ts; break;
       case 'bye': hostLost(c); break;
-      case 'i': g.input = unpack(d.k | 0); break;
+      case 'i': { const q = d.q | 0; if (!q || !g.q || q > g.q || q < g.q - 300) { g.input = unpack(d.k | 0); if (q) g.q = q; } break; }
       case 'retry': retry(); break;
       case 'col': g.color = validColor(d.c); shareRoster(); break;
       case 'mark': if (isFinite(d.x) && isFinite(d.y) && g.pidx >= 0) { R.mark(+d.x, +d.y, g.pidx); Sfx.play('ping'); guests.forEach(o => o !== g && sendTo(o, { t: 'mark', x: +d.x, y: +d.y, i: g.pidx })); } break;
@@ -460,7 +475,15 @@
     shareRoster(); checkNet();
     if (screen === 'select') openSelect();
   }
-  const sendSnap = () => { if (s) { send({ t: 's', i: index, st: Engine.snap(s), ev: pending, cu: level && level.custom ? 1 : 0, pm: party ? [party.round, party.score, party.mini] : 0, rc: race ? 1 : 0, sc: race ? race.score : null, rd: race ? race.round : 0 }); pending = []; } };
+  let snapQ = 0;
+  const sendSnap = () => {
+    if (!s) return;
+    if (pending.length) { send({ t: 'ev', ev: pending }); pending = []; } // 소리·효과는 꼭 가야 해서 보통 연결로
+    const ak = [], ki = s.players.map((_, i) => hostInp[i] | 0);
+    guests.forEach(g => { if (g.pidx > 0) { ak[g.pidx] = g.q | 0; ki[g.pidx] = pack(g.input || {}); } });
+    const m = { t: 's', q: ++snapQ, i: index, st: Engine.snap(s), ak, ki, pz: netPaused() || resultShown ? 1 : 0, cu: level && level.custom ? 1 : 0, pm: party ? [party.round, party.score, party.mini] : 0, rc: race ? 1 : 0, sc: race ? race.score : null, rd: race ? race.round : 0 };
+    guests.forEach(g => fastSend(g.c, m));
+  };
 
   function makePeer(id) {
     if (!window.Peer) { status('온라인 모듈을 불러오지 못했어요. 새로고침해 보세요', true); return null; }
@@ -511,6 +534,7 @@
     p.on('connection', c => {
       if (c.metadata && c.metadata.probe) { c.on('open', () => { try { c.send(roomInfo()); } catch (e) {} setTimeout(() => { try { c.close(); } catch (e) {} }, 300); }); return; }
       c.on('data', d => onHostData(c, d));
+      c.on('open', () => addFast(c, d => onHostData(c, d)));
       c.on('close', () => hostLost(c));
       c.on('error', () => hostLost(c));
     });
@@ -532,7 +556,7 @@
   // ── 공개 방 목록 ──
   let lobbyPeer = null, lobbyRooms = [];
   function closeLobbyPeer() { const p = lobbyPeer; lobbyPeer = null; if (p) setTimeout(() => { try { p.destroy(); } catch (e) {} }, 100); }
-  function openLobby() { leave(); showScreen('lobby'); $('nick').value = nick; scanRooms(); }
+  function openLobby() { leave(); showScreen('lobby'); $('nickShow').textContent = nick; scanRooms(); }
   function scanRooms(cb) {
     closeLobbyPeer();
     if (!window.Peer) { $('lobbyStatus').textContent = '온라인 모듈을 불러오지 못했어요. 새로고침해 보세요'; return; }
@@ -544,32 +568,41 @@
       lobbyRooms = found.sort((a, b) => a.players - b.players || a.n - b.n);
       renderRooms(); if (cb) cb(lobbyRooms); closeLobbyPeer();
     };
-    p.on('error', e => { if (e && e.type !== 'peer-unavailable' && p === lobbyPeer && !done) { done = true; $('lobbyStatus').textContent = '온라인 서버에 연결할 수 없어요. 인터넷을 확인하세요'; $('rooms').innerHTML = ''; } });
+    const gone = new Set(), slots = {};
+    p.on('error', e => {
+      if (e && e.type === 'peer-unavailable') { const m = /pub-(\d+)/.exec(e.message || ''); if (m) { gone.add(+m[1]); if (slots[m[1]]) slots[m[1]](); } return; }
+      if (p === lobbyPeer && !done) { done = true; $('lobbyStatus').textContent = '온라인 서버에 연결할 수 없어요. 인터넷을 확인하세요'; $('rooms').innerHTML = ''; }
+    });
     p.on('open', () => {
       let left = PUB_SLOTS;
       for (let n = 0; n < PUB_SLOTS; n++) {
         let c, ended = false;
         const end = () => { if (ended) return; ended = true; if (--left === 0) finish(); };
+        slots[n] = end;
         try { c = p.connect(pubId(n), { reliable: true, serialization: 'json', metadata: { probe: 1 } }); } catch (e) { end(); continue; }
         c.on('data', d => {
-          if (d && d.t === 'info') found.push({ n, name: cleanNick(d.name) || '이름 없음', players: d.n | 0, max: d.max | 0 || 2, lv: d.lv | 0, old: d.v !== VERSION });
+          if (d && d.t === 'info') { const i = found.findIndex(r => r.n === n); const r = { n, name: cleanNick(d.name) || '이름 없음', players: d.n | 0, max: d.max | 0 || 2, lv: d.lv | 0, old: d.v !== VERSION }; if (i >= 0) found[i] = r; else found.push(r); if (!done) { lobbyRooms = found.slice(); renderRooms(true); } }
           try { c.close(); } catch (e) {} end();
         });
-        c.on('close', end); c.on('error', end);
-        setTimeout(end, 3500);
+        c.on('error', end);
+        // 3초 안에 '없는 방'이라는 답이 없으면 방이 있는 것 (연결이 느려도 목록에 보여 줌)
+        setTimeout(() => { if (!gone.has(n) && !found.some(r => r.n === n)) { found.push({ n, name: '공개 ' + (n + 1) + '번 방', players: 0, max: 0, lv: 0, old: false, unknown: true }); if (!done) { lobbyRooms = found.slice(); renderRooms(true); } } }, 3000);
+        setTimeout(end, 9000);
       }
     });
-    setTimeout(finish, 6000);
+    setTimeout(finish, 10000);
   }
-  function renderRooms() {
-    const open = lobbyRooms.filter(r => r.players < r.max && !r.old).length;
-    $('lobbyStatus').textContent = lobbyRooms.length ? `공개 방 ${lobbyRooms.length}개 · 들어갈 수 있는 방 ${open}개` : '';
-    $('rooms').innerHTML = lobbyRooms.length ? lobbyRooms.map(r => `<div class="room"><div><b>${esc(r.name)}</b><small>${r.old ? '게임 버전이 달라요' : r.lv ? r.lv + '번 방 진행 중' : '대기 중'}</small></div><span>${r.players}/${r.max}</span><button data-join="${r.n}" ${r.players >= r.max || r.old ? 'disabled' : ''}>${r.players >= r.max ? '꽉 참' : '참가'}</button></div>`).join('')
+  const canJoin = r => r.unknown || (r.players < r.max && !r.old);
+  function renderRooms(scanning) {
+    const open = lobbyRooms.filter(canJoin).length;
+    $('lobbyStatus').textContent = lobbyRooms.length ? `공개 방 ${lobbyRooms.length}개 · 들어갈 수 있는 방 ${open}개${scanning ? ' · 더 찾는 중...' : ''}` : '';
+    if (scanning && !lobbyRooms.length) return;
+    $('rooms').innerHTML = lobbyRooms.length ? lobbyRooms.map(r => `<div class="room"><div><b>${esc(r.name)}</b><small>${r.unknown ? '정보를 불러오지 못했지만 들어갈 수 있어요' : r.old ? '게임 버전이 달라요' : r.lv ? r.lv + '번 방 진행 중' : '대기 중'}</small></div><span>${r.unknown ? '?' : r.players + '/' + r.max}</span><button data-join="${r.n}" ${canJoin(r) ? '' : 'disabled'}>${!r.unknown && r.players >= r.max ? '꽉 참' : '참가'}</button></div>`).join('')
       : '<p class="mut">열린 공개 방이 없어요.<br>⚡ 빠른 매칭을 누르면 방을 만들고 다른 사람을 기다려요.</p>';
   }
   function quickMatch() {
     $('lobbyStatus').textContent = '빈자리가 있는 방을 찾는 중...';
-    scanRooms(rooms => { const r = rooms.find(x => x.players < x.max && !x.old); if (r) joinTarget(pubId(r.n), '공개 ' + (r.n + 1) + '번'); else hostRoom(0, true); });
+    scanRooms(rooms => { const r = rooms.find(x => !x.unknown && x.players < x.max && !x.old) || rooms.find(x => x.unknown); if (r) joinTarget(pubId(r.n), '공개 ' + (r.n + 1) + '번'); else hostRoom(0, true); });
   }
   $('openLobby').onclick = () => { Sfx.ensure(); openLobby(); };
   $('lobbyBack').onclick = () => { closeLobbyPeer(); showScreen('menu'); };
@@ -577,13 +610,17 @@
   $('quick').onclick = quickMatch;
   $('pubHost').onclick = () => hostRoom(0, true);
   $('rooms').onclick = e => { const b = e.target.closest('[data-join]'); if (b && !b.disabled) stat('publicJoin') || joinTarget(pubId(+b.dataset.join), '공개 ' + (+b.dataset.join + 1) + '번'); };
-  $('nick').onchange = () => { nick = cleanNick($('nick').value) || nick; $('nick').value = nick; store.set('nick', nick); };
+  $('nickEdit').onclick = () => { $('account').hidden = false; renderAcct(); setTimeout(() => { try { $('nick').focus(); $('nick').select(); } catch (e) {} }, 50); };
   function attach(c) {
     if (!c) return;
     if (conn && conn !== c) { const old = conn; conn = null; try { old.close(); } catch (e) {} }
     conn = c;
     const to = setTimeout(() => { if (conn === c && !c.open) lostConn(); }, 10000);
-    c.on('open', () => { clearTimeout(to); if (conn !== c) return; lastRecv = Date.now(); reconnectTries = 0; send({ t: 'hi', v: VERSION, name: nick, uid }); onConnected(); });
+    c.on('open', () => {
+      clearTimeout(to); if (conn !== c) return; lastRecv = Date.now(); reconnectTries = 0; lastSnapQ = 0;
+      addFast(c, d => { if (conn !== c) return; lastRecv = Date.now(); onData(d); });
+      send({ t: 'hi', v: VERSION, name: nick, uid }); onConnected();
+    });
     c.on('data', d => { if (conn !== c || !d || typeof d !== 'object') return; lastRecv = Date.now(); onData(d); });
     c.on('close', () => { if (conn === c) lostConn(); });
     c.on('error', () => { if (conn === c) lostConn(); });
@@ -626,7 +663,8 @@
       case 'lvl': if (mode === 'guest') { try { const d = Editor.decode(d0code(d)); customLevel = { name: d.name, hint: '방장이 만든 맵', par: 60, rows: d.rows.map(r => r.join('')), custom: true, tier: '내 맵' }; } catch (e) { customLevel = null; } } break;
       case 'mark': if (isFinite(d.x) && isFinite(d.y)) { R.mark(+d.x, +d.y, d.i | 0); Sfx.play('ping'); } break;
       case 'sel': if (mode === 'guest') { s = null; overlay(null); showWait('방장이 방을 고르는 중...'); } break;
-      case 's': onSnap(d); break;
+      case 's': if (d.q && d.q <= lastSnapQ && lastSnapQ - d.q < 600) break; lastSnapQ = d.q | 0; onSnap(d); break;
+      case 'ev': for (const e of d.ev || []) fx(e); break;
     }
   }
   function onSnap(d) {
@@ -641,6 +679,17 @@
     }
     snaps.push({ at: performance.now(), st: d.st }); if (snaps.length > 8) snaps.shift();
     for (const e of d.ev || []) fx(e);
+    predKi = d.ki || []; predOn = !!d.ak && !d.pz && !d.st.w;
+    if (predicting()) { // 방장 상태로 맞추고, 방장이 아직 못 받은 내 입력만큼 다시 움직임
+      const before = s.players.map(p => [p.x, p.y]);
+      Engine.apply(s, d.st); Engine.placeMovers(s, s.tick);
+      const ack = d.ak[myPidx] | 0;
+      for (const h of predHist.filter(h => h.q > ack).slice(-40)) Engine.step(s, predInputs(h.k));
+      s.players.forEach((p, i) => {
+        const o = predOff[i] || [0, 0], dx = o[0] + before[i][0] - p.x, dy = o[1] + before[i][1] - p.y;
+        predOff[i] = Math.hypot(dx, dy) > 90 ? [0, 0] : [dx, dy]; // 조금 어긋나면 부드럽게, 많이 어긋나면 바로
+      });
+    }
     if (d.st.w && !resultShown) { Engine.apply(s, d.st); resultShown = true; if (!race && !party) onClear(); setTimeout(() => { if (s && s.won && mode === 'guest') showResult(); }, 1000); }
     if (!d.st.w && resultShown) { resultShown = false; overlay(null); R.reset(); }
   }
@@ -664,7 +713,7 @@
     send({ t: 'bye' });
     const p = peer, c = conn, gs = guests; conn = null; peer = null; guests = [];
     setTimeout(() => { try { c && c.close(); } catch (e) {} gs.forEach(g => { try { g.c && g.c.close(); } catch (e) {} }); try { p && p.destroy(); } catch (e) {} }, 200);
-    speed = null; race = null; party = null; mode = null; s = null; level = null; resultShown = false; paused = false; snaps = []; pending = []; myPidx = 1; netNames = []; netColors = [];
+    speed = null; race = null; party = null; mode = null; s = null; level = null; resultShown = false; paused = false; snaps = []; pending = []; myPidx = 1; predOn = false; predHist = []; predOff = []; lastSnapQ = 0; hostInp = []; netNames = []; netColors = [];
     everConnected = false; hostOpen = false; reconnectTries = 0; pingMs = 0; isPublic = false; partnerName = '';
     notice(null); overlay(null); showScreen('menu'); status(msg || '', !!msg);
   }
@@ -829,11 +878,14 @@
     if (acct) box.innerHTML = `<p>👤 <b>${esc(acct.id)}</b> 계정으로 로그인했어요</p><p class="mut">별·업적·설정·내 맵이 자동으로 저장돼요${lastSync ? ` · 마지막 저장 ${new Date(lastSync).toLocaleTimeString()}` : ''}</p><div class="row"><button id="acSync" class="ghost">☁ 지금 저장</button><button id="acOut" class="ghost">로그아웃</button></div>`;
     else box.innerHTML = `<p class="mut">다른 기기에서 같은 아이디로 로그인하면 기록을 이어서 할 수 있어요</p><input id="acId" maxlength="16" placeholder="아이디 (영어·숫자 3~16자)" autocomplete="username" autocapitalize="none"><input id="acPw" type="password" maxlength="64" placeholder="비밀번호 (4자 이상)" autocomplete="current-password"><div class="row"><button id="acIn">로그인</button><button id="acUp" class="ghost">가입하기</button></div>`;
     $('acMsg').textContent = typeof msg === 'string' ? msg : '';
+    $('nick').value = nick;
     if (acct) { $('acSync').onclick = () => { renderAcct('저장하는 중...'); pushNow(); }; $('acOut').onclick = async () => { await pushNow(); acct = null; store.set('acct', null); renderAcct('로그아웃했어요 · 이 기기의 기록은 그대로 남아요'); }; }
     else { $('acIn').onclick = () => login(false); $('acUp').onclick = () => login(true); $('acPw').onkeydown = e => { if (e.key === 'Enter') login(false); }; }
   }
   $('acctBtn').onclick = () => { $('account').hidden = false; renderAcct(); };
-  $('acClose').onclick = () => ($('account').hidden = true);
+  $('acClose').onclick = () => { saveNick(); $('account').hidden = true; if ($('nickShow')) $('nickShow').textContent = nick; };
+  function saveNick() { const v = cleanNick($('nick').value); if (v && v !== nick) { nick = v; store.set('nick', nick); toast('닉네임: ' + nick); } $('nick').value = nick; if ($('nickShow')) $('nickShow').textContent = nick; }
+  $('nick').onchange = saveNick; $('nick').onkeydown = e => { if (e.key === 'Enter') saveNick(); };
   // 시작할 때 서버 기록과 합치기 (바뀌면 한 번 새로고침)
   if (acct && acct.token) rpc('rope_load', { p_token: acct.token }).then(r => {
     if (!r || !r.ok) { if (r && r.err === 'token') { acct = null; store.set('acct', null); renderAcct(); } return; }
@@ -985,11 +1037,16 @@
     tick++;
     if (screen !== 'game' || !s) return;
     if (paused && (mode === 'solo' || mode === 'local')) return;
-    if (mode === 'guest') { if (tick % 2 === 0) send({ t: 'i', k: pack(myInput()) }); R.tick(s); return; }
+    if (mode === 'guest') {
+      const k = myInput(); predQ++; predHist.push({ q: predQ, k }); if (predHist.length > 90) predHist.shift();
+      fastSend(conn, { t: 'i', k: pack(k), q: predQ });
+      if (predicting() && !s.won) Engine.step(s, predInputs(k));
+      R.tick(s); return;
+    }
     if (!netPaused() && !resultShown && !s.won) {
       const inp = mode === 'local' ? [or(read(P1), touchState(0), pad(0)), or(read(P2), touchState(1), pad(1))]
         : mode === 'solo' ? [myInput()] : [myInput(), ...s.players.slice(1).map((_, k) => (guests.find(g => g.pidx === k + 1) || {}).input || {})];
-      Engine.step(s, inp);
+      Engine.step(s, inp); if (mode === 'host') hostInp[0] = pack(inp[0]);
       for (const e of s.ev) { fx(e); if (mode === 'host') pending.push(e); }
       if (speed) speed.ticks++;
       checkTips();
@@ -1016,9 +1073,12 @@
     while (acc >= STEP) { update(); acc -= STEP; }
     if (screen === 'game' && s && level) {
       try {
-        if (mode === 'guest') { guestView(now); checkTips(); }
+        const pr = predicting();
+        if (mode === 'guest') { if (!pr) guestView(now); checkTips(); }
         R.viewer = mode === 'host' || mode === 'guest' ? myIdx() : -1;
+        if (pr) s.players.forEach((p, i) => { const o = predOff[i]; if (o) { o[0] *= 0.82; o[1] *= 0.82; p.x += o[0]; p.y += o[1]; } });
         R.draw(s, { paused: netPaused() });
+        if (pr) s.players.forEach((p, i) => { const o = predOff[i]; if (o) { p.x -= o[0]; p.y -= o[1]; } });
         updateBar();
       } catch (e) { console.error(e); }
     }
@@ -1029,5 +1089,5 @@
   I18N.start();
   renderThemes(); checkAch();
   requestAnimationFrame(frame);
-  window.__game = { get R() { return R; }, get s() { return s; }, get mode() { return mode; }, get screen() { return screen; }, startLevel, setMode: m => { mode = m; } };
+  window.__game = { get R() { return R; }, get s() { return s; }, get mode() { return mode; }, get screen() { return screen; }, get net() { return { fast: conn && conn._fast ? conn._fast.readyState : '-', guests: guests.map(g => (g.c && g.c._fast ? g.c._fast.readyState : '-')), pred: predicting() }; }, startLevel, setMode: m => { mode = m; } };
 })();
