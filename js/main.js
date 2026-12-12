@@ -11,6 +11,7 @@
       const c = JSON.parse(localStorage.getItem('jul.ice') || 'null');
       if (c && Date.now() - c.at < 3600e3 && c.ice && c.ice.length) { ICE = { iceServers: c.ice }; iceTurn = true; return; }
     } catch (e) {}
+    if (location.protocol === 'file:') return; // 파일로 열면 서버 함수가 막음
     try {
       const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
       const r = await fetch(ICE_URL, { signal: ctl.signal }); clearTimeout(t);
