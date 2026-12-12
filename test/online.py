@@ -18,6 +18,9 @@ def check(name, cond):
 with sync_playwright() as p:
     b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1000, 'height': 700}, locale='ko-KR')
     ctx.route('http://game.test/**', serve)
+    # 가짜 연결 테스트에서는 진짜 방 목록 서버·중계 서버를 쓰지 않음 (예전 방식 목록 찾기로 넘어감)
+    ctx.route('**/rpc/rope_room_*', lambda r: r.abort())
+    ctx.route('**/functions/v1/rope-ice', lambda r: r.abort())
     host, guest = ctx.new_page(), ctx.new_page()
     for pg in (host, guest):
         pg.on('pageerror', lambda e: errs.append(str(e)))

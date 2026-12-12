@@ -2,7 +2,25 @@
   'use strict';
   const VERSION = 11, PREFIX = 'jul-escape-v2-', STEP = 1000 / 60;
   const CONN_OPTS = { reliable: true, serialization: 'json' };
-  const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] };
+  let ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] };
+  // 중계 서버(TURN): 서로 직접 연결이 안 되는 와이파이·모바일 데이터에서도 이어지게. 접속 정보는 서버 함수에서 받음 (1시간 보관)
+  const ICE_URL = 'https://nkeeayhodmauifevmaga.supabase.co/functions/v1/rope-ice';
+  let iceTurn = false, iceDone = false;
+  const iceReady = (async () => {
+    try {
+      const c = JSON.parse(localStorage.getItem('jul.ice') || 'null');
+      if (c && Date.now() - c.at < 3600e3 && c.ice && c.ice.length) { ICE = { iceServers: c.ice }; iceTurn = true; return; }
+    } catch (e) {}
+    try {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
+      const r = await fetch(ICE_URL, { signal: ctl.signal }); clearTimeout(t);
+      const j = await r.json();
+      if (j && j.turn && Array.isArray(j.iceServers) && j.iceServers.length) {
+        ICE = { iceServers: j.iceServers }; iceTurn = true;
+        try { localStorage.setItem('jul.ice', JSON.stringify({ at: Date.now(), ice: j.iceServers })); } catch (e) {}
+      }
+    } catch (e) {}
+  })().finally(() => { iceDone = true; });
   const $ = id => document.getElementById(id);
   const { LEVELS, Engine, Renderer, Sfx, Music } = window;
   const store = {
@@ -415,7 +433,7 @@
     const n = [nick], c = [colors[0]];
     guests.forEach(g => { if (g.pidx > 0) { n[g.pidx] = g.name; c[g.pidx] = g.color || null; } });
     netNames = n; netColors = c;
-    send({ t: 'roster', n, c }); applyColors();
+    send({ t: 'roster', n, c }); applyColors(); roomBeat();
   }
   function checkNet() {
     if (mode !== 'host') return;
@@ -518,7 +536,13 @@
   let nick = store.get('nick', '') || `${ADJ[Math.random() * 10 | 0]} ${ANI[Math.random() * 10 | 0]}`;
   const cleanNick = t => String(t || '').replace(/[<>&"]/g, '').trim().slice(0, 12);
   function roomInfo() { return { t: 'info', v: VERSION, name: nick, n: 1 + liveGuests().length, max: MAXP, lv: screen === 'game' && level ? index + 1 : 0 }; }
+  // 공개 방 목록 서버: 방장이 8초마다 '아직 열려 있어요'를 알림
+  let roomSecret = '', beatTimer = null;
+  const roomBeat = () => { if (mode !== 'host' || !isPublic || !hostOpen) return; const i = roomInfo(); rpc('rope_room_beat', { p_peer: pubId(hostTries), p_secret: roomSecret, p_name: nick, p_n: i.n, p_max: i.max, p_lv: i.lv, p_v: VERSION }).catch(() => {}); };
+  const roomClose = keep => { clearInterval(beatTimer); beatTimer = null; if (!roomSecret) return; const body = JSON.stringify({ p_peer: pubId(hostTries), p_secret: roomSecret }); roomSecret = '';
+    try { fetch(SB + 'rpc/rope_room_close', { method: 'POST', keepalive: !!keep, headers: { apikey: SBKEY, Authorization: 'Bearer ' + SBKEY, 'Content-Type': 'application/json' }, body }).catch(() => {}); } catch (e) {} };
   function hostRoom(tries = 0, pub = false) {
+    if (!iceDone) { showWait('준비 중...'); iceReady.then(() => hostRoom(tries, pub)); return; }
     if (tries === 0) { leave(); closeLobbyPeer(); }
     if (pub && tries >= PUB_SLOTS) return leave('공개 방 자리가 모두 찼어요. 잠시 후 다시 시도하세요');
     mode = 'host'; hostTries = tries; hostOpen = false; isPublic = pub;
@@ -528,7 +552,8 @@
     const to = setTimeout(() => { if (p === peer && !hostOpen) leave('온라인 서버가 응답하지 않아요. 잠시 후 다시 시도하세요'); }, 12000);
     p.on('open', () => {
       clearTimeout(to);
-      if (!hostOpen) { hostOpen = true; status(''); showWait(pub ? `공개 방(${roomCode})을 열었어요 · 누구나 들어올 수 있어요` : '친구에게 방 코드를 알려주세요', pub ? null : roomCode); }
+      if (!hostOpen) { hostOpen = true; status('');
+        if (pub) { roomSecret = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); roomBeat(); clearInterval(beatTimer); beatTimer = setInterval(roomBeat, 8000); } showWait(pub ? `공개 방(${roomCode})을 열었어요 · 누구나 들어올 수 있어요` : '친구에게 방 코드를 알려주세요', pub ? null : roomCode); }
       else checkNet();
     });
     p.on('connection', c => {
@@ -545,6 +570,7 @@
     joinTarget(PREFIX + code, code);
   }
   function joinTarget(id, label) {
+    if (!iceDone) { showWait('준비 중...'); iceReady.then(() => joinTarget(id, label)); return; }
     leave(); closeLobbyPeer(); Sfx.ensure();
     mode = 'guest'; roomCode = label; targetId = id; everConnected = false;
     const p = makePeer(); if (!p) { mode = null; return; }
@@ -557,7 +583,24 @@
   let lobbyPeer = null, lobbyRooms = [];
   function closeLobbyPeer() { const p = lobbyPeer; lobbyPeer = null; if (p) setTimeout(() => { try { p.destroy(); } catch (e) {} }, 100); }
   function openLobby() { leave(); showScreen('lobby'); $('nickShow').textContent = nick; scanRooms(); }
+  // 목록 서버에서 먼저 받아 오고, 안 되면 예전 방식(방마다 직접 물어보기)으로
   function scanRooms(cb) {
+    closeLobbyPeer();
+    const my = ++scanId;
+    $('lobbyStatus').textContent = '공개 방을 찾는 중...'; $('rooms').innerHTML = '<div class="dots"><i></i><i></i><i></i></div>';
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
+    fetch(SB + 'rpc/rope_room_list', { method: 'POST', signal: ctl.signal, headers: { apikey: SBKEY, Authorization: 'Bearer ' + SBKEY, 'Content-Type': 'application/json' }, body: '{}' })
+      .then(r => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then(list => {
+        clearTimeout(t); if (my !== scanId || screen !== 'lobby' && !cb) return;
+        lobbyRooms = (Array.isArray(list) ? list : []).map(r => { const m = /pub-(\d+)$/.exec(r.peer || ''); return m ? { n: +m[1], name: cleanNick(r.name) || '이름 없음', players: r.n | 0, max: r.max | 0 || 2, lv: r.lv | 0, old: r.v !== VERSION } : null; })
+          .filter(Boolean).sort((a, b) => a.players - b.players || a.n - b.n);
+        renderRooms(); if (cb) cb(lobbyRooms);
+      })
+      .catch(() => { clearTimeout(t); if (my === scanId) probeRooms(cb); });
+  }
+  let scanId = 0;
+  function probeRooms(cb) {
     closeLobbyPeer();
     if (!window.Peer) { $('lobbyStatus').textContent = '온라인 모듈을 불러오지 못했어요. 새로고침해 보세요'; return; }
     $('lobbyStatus').textContent = '공개 방을 찾는 중...'; $('rooms').innerHTML = '<div class="dots"><i></i><i></i><i></i></div>';
@@ -710,7 +753,7 @@
   }
   function leave(msg) {
     clearTimeout(reconnectTimer);
-    send({ t: 'bye' });
+    send({ t: 'bye' }); roomClose();
     const p = peer, c = conn, gs = guests; conn = null; peer = null; guests = [];
     setTimeout(() => { try { c && c.close(); } catch (e) {} gs.forEach(g => { try { g.c && g.c.close(); } catch (e) {} }); try { p && p.destroy(); } catch (e) {} }, 200);
     speed = null; race = null; party = null; mode = null; s = null; level = null; resultShown = false; paused = false; snaps = []; pending = []; myPidx = 1; predOn = false; predHist = []; predOff = []; lastSnapQ = 0; hostInp = []; netNames = []; netColors = [];
@@ -719,7 +762,7 @@
   }
   $('host').onclick = () => { Sfx.ensure(); hostRoom(0); };
   $('join').onclick = joinRoom;
-  addEventListener('pagehide', () => send({ t: 'bye' }));
+  addEventListener('pagehide', () => { send({ t: 'bye' }); roomClose(true); });
   setInterval(() => {
     if (mode === 'host') {
       for (const g of liveGuests()) { sendTo(g, { t: 'ping', ts: Date.now() }); if (Date.now() - g.last > 7000) hostLost(g.c); }
@@ -1089,5 +1132,5 @@
   I18N.start();
   renderThemes(); checkAch();
   requestAnimationFrame(frame);
-  window.__game = { get R() { return R; }, get s() { return s; }, get mode() { return mode; }, get screen() { return screen; }, get net() { return { fast: conn && conn._fast ? conn._fast.readyState : '-', guests: guests.map(g => (g.c && g.c._fast ? g.c._fast.readyState : '-')), pred: predicting() }; }, startLevel, setMode: m => { mode = m; } };
+  window.__game = { get R() { return R; }, get s() { return s; }, get mode() { return mode; }, get screen() { return screen; }, get net() { return { turn: iceTurn, fast: conn && conn._fast ? conn._fast.readyState : '-', guests: guests.map(g => (g.c && g.c._fast ? g.c._fast.readyState : '-')), pred: predicting() }; }, startLevel, setMode: m => { mode = m; } };
 })();

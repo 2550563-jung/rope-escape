@@ -12,6 +12,9 @@ with sync_playwright() as p:
     b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1100, 'height': 700}, locale='ko-KR')
     ctx.route('**/peerjs.min.js*', lambda r: r.fulfill(body=fake, content_type='application/javascript'))
     ctx.route('http://game.test/**', lambda r: r.fulfill(path=str(root / r.request.url.split('game.test/')[1].split('?')[0])))
+    # 가짜 연결 테스트에서는 진짜 방 목록 서버·중계 서버를 쓰지 않음 (예전 방식 목록 찾기로 넘어감)
+    ctx.route('**/rpc/rope_room_*', lambda r: r.abort())
+    ctx.route('**/functions/v1/rope-ice', lambda r: r.abort())
     errs = []
     host = ctx.new_page(); guest = ctx.new_page()
     for pg in (host, guest):
