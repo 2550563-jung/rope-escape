@@ -942,6 +942,26 @@
       toast('예전 계정의 기록을 옮겼어요'); setTimeout(() => location.reload(), 900);
     } catch (e) { renderAcct(e && e.message ? e.message : '옮기지 못했어요'); }
   }
+  // 관리자만: 아직 옮기지 않은 예전 계정의 비밀번호를 새로 정해 줌 (주인이 그 비밀번호로 옮기기)
+  async function addAdminBox() {
+    if (!window.Hub || !Hub.resetRopePassword || !(await Hub.amAdmin())) return;
+    const box = $('acBody'); if (!box || !$('imGo') || $('adBox')) return;
+    const d = document.createElement('div'); d.id = 'adBox'; d.style.display = 'contents';
+    d.innerHTML = `<p class="mut" style="margin-top:14px"><b>🛡 관리자: 예전 계정 비밀번호 초기화</b><br>비밀번호를 잊은 사람의 예전 아이디에 새 비밀번호를 정해 주면, 그 사람이 새 비밀번호로 기록을 옮길 수 있어요. (아직 옮기지 않은 예전 계정만)</p><input id="adId" maxlength="16" placeholder="예전 아이디" autocomplete="off" autocapitalize="none"><input id="adPw" type="text" maxlength="64" placeholder="새 비밀번호 (6자 이상)" autocomplete="off"><div class="row"><button id="adGo" class="ghost">비밀번호 초기화</button></div><p id="adMsg" class="mut"></p>`;
+    box.appendChild(d);
+    $('adGo').onclick = async () => {
+      const id = $('adId').value.trim(), pw = $('adPw').value, m = $('adMsg');
+      if (!id || pw.length < 6) { m.textContent = '아이디와 6자 이상의 새 비밀번호를 넣어 주세요'; return; }
+      if (!confirm(`예전 계정 '${id}'의 비밀번호를 새로 정할까요?`)) return;
+      m.textContent = '바꾸는 중...';
+      try {
+        const r = await Hub.resetRopePassword(id, pw);
+        m.textContent = r && r.ok ? `'${r.id}' 계정의 비밀번호를 바꿨어요. 주인에게 새 비밀번호를 알려 주세요.`
+          : ({ none: '그 아이디의 예전 계정이 없어요', linked: '이미 게임 모음 계정에 옮긴 계정이에요', password: '새 비밀번호는 6~64자로 정해 주세요' }[r && r.error] || '바꾸지 못했어요');
+        if (r && r.ok) $('adPw').value = '';
+      } catch (e) { m.textContent = '바꾸지 못했어요 (관리자만 할 수 있어요)'; }
+    };
+  }
   function renderAcct(msg) {
     const box = $('acBody'); if (!box) return;
     if (!acct && $('acId') && box.contains($('acId'))) { $('acMsg').textContent = typeof msg === 'string' ? msg : ''; return; } // 입력한 아이디는 그대로
@@ -950,7 +970,7 @@
     else box.innerHTML = `<p class="mut">다른 기기에서 같은 아이디로 로그인하면 기록을 이어서 할 수 있어요</p><input id="acId" maxlength="12" placeholder="아이디 (2~12자)" autocomplete="username" autocapitalize="none"><input id="acPw" type="password" maxlength="64" placeholder="비밀번호 (6자 이상)" autocomplete="current-password"><div class="row"><button id="acIn">로그인</button><button id="acUp" class="ghost">가입하기</button></div>`;
     $('acMsg').textContent = typeof msg === 'string' ? msg : '';
     $('nick').value = nick;
-    if (acct && $('imGo')) $('imGo').onclick = importOld;
+    if (acct && $('imGo')) { $('imGo').onclick = importOld; addAdminBox(); }
     if (acct) { $('acSync').onclick = () => { renderAcct('저장하는 중...'); pushNow(); }; $('acOut').onclick = async () => { await pushNow(); acct = null; store.set('acct', null); if (window.Hub) await Hub.logout(); renderAcct('로그아웃했어요 · 이 기기의 기록은 그대로 남아요'); }; }
     else { $('acIn').onclick = () => login(false); $('acUp').onclick = () => login(true); $('acPw').onkeydown = e => { if (e.key === 'Enter') login(false); }; }
   }
