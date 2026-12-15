@@ -866,6 +866,8 @@
   const raw = k => { try { const v = localStorage.getItem('jul.' + k); return v == null ? undefined : JSON.parse(v); } catch (e) { return undefined; } };
   const rawSet = (k, v) => { try { if (v === undefined) localStorage.removeItem('jul.' + k); else localStorage.setItem('jul.' + k, JSON.stringify(v)); } catch (e) {} };
   let acct = store.get('acct', null), saveTimer = null, lastSync = null;
+  // 예전 방식 로그인이거나 통합 계정이 바뀌었으면 이 게임의 로그인을 푼다.
+  if (acct && window.Hub && (!acct.hub || !Hub.user() || Hub.user().id !== acct.hub)) { acct = null; store.set('acct', null); }
   const localData = () => Object.fromEntries(SYNC_KEYS.map(k => [k, raw(k)]).filter(([, v]) => v !== undefined));
   // 두 기기의 기록 합치기: 더 좋은 기록·더 많은 업적을 남김
   function merge(a = {}, b = {}) {
@@ -900,30 +902,33 @@
     } catch (e) { renderAcct('동기화 실패 · 인터넷을 확인하세요'); }
   }
   window.__syncDirty = k => { if (acct && SYNC_KEYS.includes(k)) { clearTimeout(saveTimer); saveTimer = setTimeout(pushNow, 4000); } };
+  // 통합 계정의 로그인 정보로 이 게임의 저장 계정을 받아 기록을 합친다.
+  async function connect() {
+    const r = await Hub.ropeEscape();
+    acct = { id: r.id, name: r.name, token: r.token, hub: Hub.user().id }; store.set('acct', acct);
+    const changed = applyData(merge(localData(), r.data || {}));
+    await pushNow();
+    if (changed) { toast(`👤 ${r.name} 계정 기록을 불러왔어요`); setTimeout(() => location.reload(), 700); }
+    else { toast(`👤 ${r.name} 로그인`); renderAcct(); }
+  }
   async function login(signup) {
-    const id = $('acId').value.trim().toLowerCase(), pw = $('acPw').value;
-    if (!/^[a-z0-9_]{3,16}$/.test(id)) return renderAcct('아이디는 영어 소문자·숫자·_ 3~16자예요');
-    if (pw.length < 4) return renderAcct('비밀번호는 4자 이상이에요');
+    const id = $('acId').value.trim(), pw = $('acPw').value;
+    if (!window.Hub) return renderAcct('서버에 연결하지 못했어요');
     renderAcct(signup ? '가입하는 중...' : '로그인하는 중...');
     try {
-      const r = await rpc(signup ? 'rope_signup' : 'rope_login', { p_id: id, p_pass: pw });
-      if (!r || !r.ok) return renderAcct({ taken: '이미 있는 아이디예요', wrong: '아이디나 비밀번호가 틀렸어요', locked: '너무 많이 틀렸어요. 10분 뒤에 다시 해 주세요', id: '아이디 모양이 맞지 않아요', pass: '비밀번호 길이가 맞지 않아요' }[r && r.err] || '잠시 후 다시 해 주세요');
-      acct = { id, token: r.token }; store.set('acct', acct);
-      const changed = applyData(merge(localData(), r.data || {}));
-      await pushNow();
-      if (changed) { toast(`👤 ${id} 계정 기록을 불러왔어요`); setTimeout(() => location.reload(), 700); }
-      else { toast(`👤 ${id} 로그인`); renderAcct(); }
-    } catch (e) { renderAcct('서버에 연결하지 못했어요'); }
+      await (signup ? Hub.signup(id, pw) : Hub.login(id, pw));
+      await connect();
+    } catch (e) { renderAcct(e && e.code ? e.message : '서버에 연결하지 못했어요'); }
   }
   function renderAcct(msg) {
     const box = $('acBody'); if (!box) return;
     if (!acct && $('acId') && box.contains($('acId'))) { $('acMsg').textContent = typeof msg === 'string' ? msg : ''; return; } // 입력한 아이디는 그대로
-    $('acctBtn').textContent = acct ? `👤 ${acct.id}` : '👤 계정 (기록 동기화)';
-    if (acct) box.innerHTML = `<p>👤 <b>${esc(acct.id)}</b> 계정으로 로그인했어요</p><p class="mut">별·업적·설정·내 맵이 자동으로 저장돼요${lastSync ? ` · 마지막 저장 ${new Date(lastSync).toLocaleTimeString()}` : ''}</p><div class="row"><button id="acSync" class="ghost">☁ 지금 저장</button><button id="acOut" class="ghost">로그아웃</button></div>`;
-    else box.innerHTML = `<p class="mut">다른 기기에서 같은 아이디로 로그인하면 기록을 이어서 할 수 있어요</p><input id="acId" maxlength="16" placeholder="아이디 (영어·숫자 3~16자)" autocomplete="username" autocapitalize="none"><input id="acPw" type="password" maxlength="64" placeholder="비밀번호 (4자 이상)" autocomplete="current-password"><div class="row"><button id="acIn">로그인</button><button id="acUp" class="ghost">가입하기</button></div>`;
+    $('acctBtn').textContent = acct ? `👤 ${acct.name || acct.id}` : '👤 계정 (기록 동기화)';
+    if (acct) box.innerHTML = `<p>👤 <b>${esc(acct.name || acct.id)}</b> 계정으로 로그인했어요</p><p class="mut">별·업적·설정·내 맵이 자동으로 저장돼요${lastSync ? ` · 마지막 저장 ${new Date(lastSync).toLocaleTimeString()}` : ''}</p><div class="row"><button id="acSync" class="ghost">☁ 지금 저장</button><button id="acOut" class="ghost">로그아웃</button></div>`;
+    else box.innerHTML = `<p class="mut">다른 기기에서 같은 아이디로 로그인하면 기록을 이어서 할 수 있어요</p><input id="acId" maxlength="12" placeholder="아이디 (2~12자)" autocomplete="username" autocapitalize="none"><input id="acPw" type="password" maxlength="64" placeholder="비밀번호 (6자 이상)" autocomplete="current-password"><div class="row"><button id="acIn">로그인</button><button id="acUp" class="ghost">가입하기</button></div>`;
     $('acMsg').textContent = typeof msg === 'string' ? msg : '';
     $('nick').value = nick;
-    if (acct) { $('acSync').onclick = () => { renderAcct('저장하는 중...'); pushNow(); }; $('acOut').onclick = async () => { await pushNow(); acct = null; store.set('acct', null); renderAcct('로그아웃했어요 · 이 기기의 기록은 그대로 남아요'); }; }
+    if (acct) { $('acSync').onclick = () => { renderAcct('저장하는 중...'); pushNow(); }; $('acOut').onclick = async () => { await pushNow(); acct = null; store.set('acct', null); if (window.Hub) await Hub.logout(); renderAcct('로그아웃했어요 · 이 기기의 기록은 그대로 남아요'); }; }
     else { $('acIn').onclick = () => login(false); $('acUp').onclick = () => login(true); $('acPw').onkeydown = e => { if (e.key === 'Enter') login(false); }; }
   }
   $('acctBtn').onclick = () => { $('account').hidden = false; renderAcct(); };
@@ -940,6 +945,7 @@
   }).catch(() => {});
   addEventListener('pagehide', () => { if (saveTimer && acct) { try { navigator.sendBeacon && fetch(SB + 'rpc/rope_save', { method: 'POST', keepalive: true, headers: { apikey: SBKEY, Authorization: 'Bearer ' + SBKEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: acct.token, p_data: localData() }) }); } catch (e) {} } });
   renderAcct();
+  if (!acct && window.Hub && Hub.user()) connect().catch(() => {});
 
   // ── 업적 ──
   let stats = store.get('stats', {}); if (!stats || typeof stats !== 'object') stats = {};
