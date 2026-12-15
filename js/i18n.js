@@ -7,6 +7,7 @@
   // 통째로 바꾸는 말
   const E = {
     // 메뉴
+    '← 게임 모음': '← All games',
     '줄줄이 방탈출': 'Rope Escape', '줄에 묶인 채로 함께 탈출하는 점프맵 · 100개의 방': 'A platformer where you escape together, tied by a rope',
     '🧍 혼자 하기': '🧍 Solo', '👥 둘이서 (한 기기)': '👥 Two players (one device)', '🌐 온라인 2인': '🌐 Online (2 players)',
     '🌍 공개 방 찾기 · 빠른 매칭': '🌍 Public rooms · Quick match', '🔒 비공개 방 만들기 (코드)': '🔒 Private room (code)', '참가': 'Join',
