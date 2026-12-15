@@ -927,14 +927,30 @@
       await connect();
     } catch (e) { renderAcct(e && e.code ? e.message : '서버에 연결하지 못했어요'); }
   }
+  // 예전 자체 계정 → 게임 모음 계정: 1) 확인하고 예전 데이터 받기 2) 합쳐서 저장 3) 예전 계정 지우기
+  const IMPORT_OPEN = () => Date.now() < Date.parse('2027-01-15T00:00:00+09:00');
+  async function importOld() {
+    const id = $('imId').value.trim(), pw = $('imPw').value;
+    if (!id || !pw) return renderAcct('예전 아이디와 비밀번호를 넣어 주세요');
+    if (!confirm(`예전 계정 '${id}'의 기록을 지금 계정으로 옮기고, 예전 계정은 지울까요?`)) return;
+    try {
+      const r = await Hub.importRope(id, pw);
+      if (!r || !r.ok) { renderAcct(r && r.error === 'already' ? '이미 게임 모음 계정에 연결된 계정이에요' : '예전 아이디나 비밀번호가 맞지 않아요'); if ($('imId')) $('imId').value = id; return; }
+      applyData(merge(localData(), r.data || {}));
+      await pushNow();
+      await Hub.importRope(id, pw, true);
+      toast('예전 계정의 기록을 옮겼어요'); setTimeout(() => location.reload(), 900);
+    } catch (e) { renderAcct(e && e.message ? e.message : '옮기지 못했어요'); }
+  }
   function renderAcct(msg) {
     const box = $('acBody'); if (!box) return;
     if (!acct && $('acId') && box.contains($('acId'))) { $('acMsg').textContent = typeof msg === 'string' ? msg : ''; return; } // 입력한 아이디는 그대로
     $('acctBtn').textContent = acct ? `👤 ${acct.name || acct.id}` : '👤 계정 (기록 동기화)';
-    if (acct) box.innerHTML = `<p>👤 <b>${esc(acct.name || acct.id)}</b> 계정으로 로그인했어요</p><p class="mut">별·업적·설정·내 맵이 자동으로 저장돼요${lastSync ? ` · 마지막 저장 ${new Date(lastSync).toLocaleTimeString()}` : ''}</p><div class="row"><button id="acSync" class="ghost">☁ 지금 저장</button><button id="acOut" class="ghost">로그아웃</button></div>`;
+    if (acct) box.innerHTML = `<p>👤 <b>${esc(acct.name || acct.id)}</b> 계정으로 로그인했어요</p><p class="mut">별·업적·설정·내 맵이 자동으로 저장돼요${lastSync ? ` · 마지막 저장 ${new Date(lastSync).toLocaleTimeString()}` : ''}</p><div class="row"><button id="acSync" class="ghost">☁ 지금 저장</button><button id="acOut" class="ghost">로그아웃</button></div>${IMPORT_OPEN() ? `<p class="mut" style="margin-top:14px"><b>예전 방탈출 계정 옮기기</b><br>예전에 방탈출에서 따로 만든 계정이 있다면 그 아이디·비밀번호로 별·업적·맵을 지금 계정으로 옮기세요. 옮긴 뒤 예전 계정은 지워져요. 2027년 1월 15일까지 옮기지 않은 예전 계정은 자동으로 삭제돼요.</p><input id="imId" maxlength="16" placeholder="예전 아이디" autocomplete="off" autocapitalize="none"><input id="imPw" type="password" maxlength="64" placeholder="예전 비밀번호" autocomplete="off"><div class="row"><button id="imGo" class="ghost">기록 옮기기</button></div>` : ''}`;
     else box.innerHTML = `<p class="mut">다른 기기에서 같은 아이디로 로그인하면 기록을 이어서 할 수 있어요</p><input id="acId" maxlength="12" placeholder="아이디 (2~12자)" autocomplete="username" autocapitalize="none"><input id="acPw" type="password" maxlength="64" placeholder="비밀번호 (6자 이상)" autocomplete="current-password"><div class="row"><button id="acIn">로그인</button><button id="acUp" class="ghost">가입하기</button></div>`;
     $('acMsg').textContent = typeof msg === 'string' ? msg : '';
     $('nick').value = nick;
+    if (acct && $('imGo')) $('imGo').onclick = importOld;
     if (acct) { $('acSync').onclick = () => { renderAcct('저장하는 중...'); pushNow(); }; $('acOut').onclick = async () => { await pushNow(); acct = null; store.set('acct', null); if (window.Hub) await Hub.logout(); renderAcct('로그아웃했어요 · 이 기기의 기록은 그대로 남아요'); }; }
     else { $('acIn').onclick = () => login(false); $('acUp').onclick = () => login(true); $('acPw').onkeydown = e => { if (e.key === 'Enter') login(false); }; }
   }
