@@ -835,13 +835,20 @@
     return nick.slice(0, 16);
   }
   async function submitAndShowRank() {
-    const lv = level, ln = listName(), me = rankName(), time = s.time, mine = mode !== 'guest';
+    const lv = level, ln = listName(), time = s.time, mine = mode !== 'guest';
+    let me = rankName(), note = '';
     const box = () => document.getElementById('rank');
     try {
-      if (mine && time >= 30) await sbFetch('rope_scores', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ level_id: lv.id, mode: ln, name: me, time_ticks: time, deaths: s.deaths, star: !!s.hasStar }) }).catch(() => {});
+      // 랭킹은 게임 모음 계정으로만 올려요: 이름 = 계정 아이디(협동은 '아이디 팀') → 이름이 겹치지 않음
+      if (mine && time >= 30) {
+        if (window.Hub && Hub.user()) {
+          const r = await Hub.legacySubmit('rope-escape', time, { level_id: lv.id, mode: ln, deaths: s.deaths, star: !!s.hasStar }).catch(() => null);
+          if (r) { me = r.name; if (r.reward) note = `<p class="mut">💰 +${r.reward} 골드 (게임 모음 지갑)</p>`; }
+        } else note = '<p class="mut">게임 모음 계정으로 로그인하면 랭킹에 올라가요</p>';
+      }
       const rows = await sbFetch(`rope_best?level_id=eq.${encodeURIComponent(lv.id)}&mode=eq.${ln}&order=time_ticks.asc,created_at.asc&limit=10&select=name,time_ticks,star`);
       if (!box() || level !== lv) return;
-      box().innerHTML = `<b>🏆 이 방 랭킹</b><ol>${rows.map((r, i) => `<li class="${r.name === me ? 'me' : ''}"><span>${i + 1}</span><em>${esc(r.name)}${r.star ? ' ⭐' : ''}</em><b>${fmt(r.time_ticks)}</b></li>`).join('') || '<li>아직 기록이 없어요</li>'}</ol>`;
+      box().innerHTML = `<b>🏆 이 방 랭킹</b><ol>${rows.map((r, i) => `<li class="${r.name === me ? 'me' : ''}"><span>${i + 1}</span><em>${esc(r.name)}${r.star ? ' ⭐' : ''}</em><b>${fmt(r.time_ticks)}</b></li>`).join('') || '<li>아직 기록이 없어요</li>'}</ol>${note}`;
     } catch (e) { if (box()) box().innerHTML = '<p class="mut">랭킹 서버에 연결하지 못했어요</p>'; }
   }
 
