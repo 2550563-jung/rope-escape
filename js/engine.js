@@ -193,6 +193,19 @@
     return false;
   }
   const blocked = (s, b, x, y, skip) => !!blocker(s, b, x, y, skip, false);
+  // 깜빡이·색 블록이 켜지는 순간 발이 윗부분에 살짝(최대 12px) 걸쳐 있으면 블록 위로 올려 줌 (그냥 두면 '이미 안에 있음'으로 보고 통과해 버림)
+  const LIFT = 12;
+  function liftDyn(s, b) {
+    if (b.dead || b.vy < 0) return;
+    const j = Math.floor((b.y + b.h - 0.001) / T), depth = b.y + b.h - j * T;
+    if (depth <= 0 || depth > LIFT) return;
+    let need = false;
+    for (let i = Math.floor(b.x / T); i <= Math.floor((b.x + b.w - 0.01) / T); i++) { const c = tile(s, i, j); if ((c === 'Y' || c === 'y' || c === 'r' || c === 'u') && dynSolid(s, c)) need = true; }
+    if (!need) return;
+    const ny = j * T - b.h;
+    if (blocked(s, b, b.x, ny)) return;
+    b.y = ny; b.vy = 0; b.ground = true;
+  }
   const overlapX = (a, b) => a.x < b.x + b.w - 0.01 && a.x + a.w - 0.01 > b.x;
   const onTile = (p, x, y) => p.x < x * T + T && p.x + p.w > x * T && p.y < y * T + T && p.y + p.h > y * T;
   const cTile = (s, b) => tile(s, Math.floor((b.x + b.w / 2) / T), Math.floor((b.y + b.h / 2) / T));
@@ -351,6 +364,7 @@
     s.time++;
     updateMovers(s, false);
     if (s.dying) { s.tick++; return; }
+    for (const b of bodies(s)) liftDyn(s, b);
     const before = s.players.map(p => p.x);
     const standOn = s.players.map(p => s.players.findIndex(o => o !== p && overlapX(p, o) && Math.abs(p.y + PH - o.y) < 0.6));
 
