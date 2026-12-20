@@ -25,7 +25,8 @@ GitHub Pages: Settings → Pages → Deploy from a branch → `main` / `/ (root)
 ## 온라인
 한 명이 **방 만들기** → 5자리 코드를 친구에게 알려주고 친구가 **참가**.
 PeerJS(WebRTC) P2P 연결이며 방장 컴퓨터가 게임을 계산합니다. 끊기면 친구 쪽이 자동으로 다시 연결하고, 같은 코드로 다시 들어와도 이어서 할 수 있어요.
-학교·회사 와이파이처럼 P2P를 막는 네트워크에서는 연결이 안 될 수 있어요. 그럴 땐 모바일 데이터로 시도해 보세요.
+학교·회사 와이파이, 모바일 데이터처럼 직접 연결이 막히면 자동으로 **Supabase 실시간 채널 중계**로 바꿔서 이어요(`js/relay.js`, 렉이 조금 더 있을 수 있음).
+창을 내리거나 다른 탭으로 가도 온라인 게임은 계속 돌아가요.
 
 ## 개발
 | 명령 | 내용 |
@@ -34,6 +35,7 @@ PeerJS(WebRTC) P2P 연결이며 방장 컴퓨터가 게임을 계산합니다. �
 | `node tools/generate.js` | 자동 생성 맵(`js/levels-gen.js`) 다시 만들기 |
 | `python3 test/smoke.py` | 브라우저 화면·조작 테스트 (Playwright) |
 | `python3 test/online.py` | 가짜 연결로 온라인 접속·끊김·재접속 테스트 |
+| `python3 test/relay_net.py` | 직접 연결을 막고 중계로 접속·조작·숨긴 탭 테스트 |
 
 파일: `js/engine.js` 물리, `js/levels.js` 직접 만든 맵, `js/render.js` 그래픽, `js/audio.js` 효과음, `js/main.js` 화면·입력·온라인.
 `js/vendor/peerjs.min.js`는 PeerJS 1.5.4 (MIT 라이선스).

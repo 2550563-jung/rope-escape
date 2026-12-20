@@ -399,6 +399,9 @@
   const MAXP = 4;
   let peer = null, conn = null, roomCode = '', lastRecv = 0, pingMs = 0, pending = [], snaps = [];
   let reconnectTries = 0, reconnectTimer = null, everConnected = false, hostOpen = false, hostTries = 0;
+  // 중계: 직접 연결이 안 되면 Supabase 실시간 채널로 대신 (방장은 항상 둘 다 받아 줌)
+  let useRelay = false, relayHub = null;
+  const dial = () => (useRelay && window.RopeRelay ? RopeRelay.connect(targetId) : peer && !peer.destroyed ? peer.connect(targetId, CONN_OPTS) : null);
   let guests = [], myPidx = 1, netNames = [], netColors = [];
   const uid = (() => { try { let u = sessionStorage.getItem('jul.uid'); if (!u) { u = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('jul.uid', u); } return u; } catch (e) { return Math.random().toString(36).slice(2, 10); } })();
   const liveGuests = () => guests.filter(g => g.c && g.c.open);
@@ -554,16 +557,19 @@
     p.on('open', () => {
       clearTimeout(to);
       if (!hostOpen) { hostOpen = true; status('');
+        if (relayHub) relayHub.close(); relayHub = window.RopeRelay ? RopeRelay.host(p.id, onIncoming) : null;
         if (pub) { roomSecret = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); roomBeat(); clearInterval(beatTimer); beatTimer = setInterval(roomBeat, 8000); } showWait(pub ? `공개 방(${roomCode})을 열었어요 · 누구나 들어올 수 있어요` : '친구에게 방 코드를 알려주세요', pub ? null : roomCode); }
       else checkNet();
     });
-    p.on('connection', c => {
-      if (c.metadata && c.metadata.probe) { c.on('open', () => { try { c.send(roomInfo()); } catch (e) {} setTimeout(() => { try { c.close(); } catch (e) {} }, 300); }); return; }
-      c.on('data', d => onHostData(c, d));
-      c.on('open', () => addFast(c, d => onHostData(c, d)));
-      c.on('close', () => hostLost(c));
-      c.on('error', () => hostLost(c));
-    });
+    p.on('connection', onIncoming);
+  }
+  function onIncoming(c) {
+    if (mode !== 'host') { try { c.close(); } catch (e) {} return; }
+    if (c.metadata && c.metadata.probe) { c.on('open', () => { try { c.send(roomInfo()); } catch (e) {} setTimeout(() => { try { c.close(); } catch (e) {} }, 300); }); return; }
+    c.on('data', d => onHostData(c, d));
+    c.on('open', () => addFast(c, d => onHostData(c, d)));
+    c.on('close', () => hostLost(c));
+    c.on('error', () => hostLost(c));
   }
   function joinRoom() {
     const code = $('code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -573,11 +579,11 @@
   function joinTarget(id, label) {
     if (!iceDone) { showWait('준비 중...'); iceReady.then(() => joinTarget(id, label)); return; }
     leave(); closeLobbyPeer(); Sfx.ensure();
-    mode = 'guest'; roomCode = label; targetId = id; everConnected = false;
+    mode = 'guest'; roomCode = label; targetId = id; everConnected = false; useRelay = false;
     const p = makePeer(); if (!p) { mode = null; return; }
     showWait('접속 중...');
     const to = setTimeout(() => { if (p === peer && !p.open) leave('온라인 서버가 응답하지 않아요. 잠시 후 다시 시도하세요'); }, 12000);
-    p.on('open', () => { clearTimeout(to); if (mode === 'guest' && !everConnected && !(conn && conn.open)) attach(p.connect(targetId, CONN_OPTS)); });
+    p.on('open', () => { clearTimeout(to); if (mode === 'guest' && !everConnected && !(conn && conn.open)) attach(dial()); });
   }
 
   // ── 공개 방 목록 ──
@@ -659,7 +665,7 @@
     if (!c) return;
     if (conn && conn !== c) { const old = conn; conn = null; try { old.close(); } catch (e) {} }
     conn = c;
-    const to = setTimeout(() => { if (conn === c && !c.open) lostConn(); }, 10000);
+    const to = setTimeout(() => { if (conn === c && !c.open) lostConn(); }, c.relay ? 12000 : 7000);
     c.on('open', () => {
       clearTimeout(to); if (conn !== c) return; lastRecv = Date.now(); reconnectTries = 0; lastSnapQ = 0;
       addFast(c, d => { if (conn !== c) return; lastRecv = Date.now(); onData(d); });
@@ -678,7 +684,10 @@
     const c = conn; conn = null;
     if (c) try { c.close(); } catch (e) {}
     if (mode === 'guest') {
-      if (!everConnected) return leave('연결하지 못했어요. 다른 와이파이나 모바일 데이터로 시도해 보세요');
+      if (!everConnected) {
+        if (!useRelay && window.RopeRelay) { useRelay = true; showWait('직접 연결이 안 돼서 중계 서버로 연결 중...'); return attach(dial()); }
+        return leave('연결하지 못했어요. 잠시 후 다시 시도해 보세요');
+      }
       guestReconnect();
     }
   }
@@ -690,9 +699,10 @@
     notice(`연결이 끊겼어요 · 다시 연결 중 (${reconnectTries}/10)`, [['나가기', () => leave()]]);
     reconnectTimer = setTimeout(() => {
       if (mode !== 'guest' || (conn && conn.open)) return;
-      if (!peer || peer.destroyed) { const p = makePeer(); if (!p) return leave(); p.on('open', () => { if (mode === 'guest' && !(conn && conn.open)) attach(p.connect(targetId, CONN_OPTS)); }); reconnectTimer = setTimeout(guestReconnect, 8000); return; }
+      if (useRelay) { attach(dial()); return; }
+      if (!peer || peer.destroyed) { const p = makePeer(); if (!p) return leave(); p.on('open', () => { if (mode === 'guest' && !(conn && conn.open)) attach(dial()); }); reconnectTimer = setTimeout(guestReconnect, 8000); return; }
       if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} reconnectTimer = setTimeout(guestReconnect, 3000); return; }
-      attach(peer.connect(targetId, CONN_OPTS));
+      attach(dial());
     }, 1500);
   }
   function onData(d) {
@@ -755,7 +765,8 @@
   function leave(msg) {
     clearTimeout(reconnectTimer);
     send({ t: 'bye' }); roomClose();
-    const p = peer, c = conn, gs = guests; conn = null; peer = null; guests = [];
+    const p = peer, c = conn, gs = guests, hub = relayHub; conn = null; peer = null; guests = []; relayHub = null; useRelay = false;
+    if (hub) setTimeout(() => hub.close(), 250);
     setTimeout(() => { try { c && c.close(); } catch (e) {} gs.forEach(g => { try { g.c && g.c.close(); } catch (e) {} }); try { p && p.destroy(); } catch (e) {} }, 200);
     speed = null; race = null; party = null; mode = null; s = null; level = null; resultShown = false; paused = false; snaps = []; pending = []; myPidx = 1; predOn = false; predHist = []; predOff = []; lastSnapQ = 0; hostInp = []; netNames = []; netColors = [];
     everConnected = false; hostOpen = false; reconnectTries = 0; pingMs = 0; isPublic = false; partnerName = '';
@@ -1161,9 +1172,14 @@
     $('gNet').textContent = net;
   }
   let last = performance.now(), acc = 0;
+  const pump = now => { acc = Math.min(acc + now - last, 250); last = now; while (acc >= STEP) { update(); acc -= STEP; } };
+  // 탭이 뒤로 가거나 창을 내려도 온라인 게임은 계속 계산·전송 (화면 그리기만 멈춤)
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)'], { type: 'text/javascript' })));
+    w.onmessage = () => { if (document.hidden && (mode === 'host' || mode === 'guest')) pump(performance.now()); };
+  } catch (e) {}
   function frame(now) {
-    acc = Math.min(acc + now - last, 250); last = now;
-    while (acc >= STEP) { update(); acc -= STEP; }
+    pump(now);
     if (screen === 'game' && s && level) {
       try {
         const pr = predicting();
